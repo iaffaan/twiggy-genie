@@ -1,6 +1,6 @@
 # Security design
 
-M1–M5 define the required protections in the [brief](REQUIREMENTS.md). Local HTTP protections and hosted catalogue controls are implemented. Identity is implemented. Commerce controls remain proposed.
+M1–M5 define the required protections in the [brief](REQUIREMENTS.md). Local HTTP protections and hosted catalogue controls are implemented. Identity and catalogue eligibility are implemented. Purchase controls remain proposed.
 
 ## Local Phase 1 controls
 
@@ -8,7 +8,7 @@ Express sets Helmet headers, allows the configured browser origin, caps JSON at 
 
 ## Hosted catalogue controls
 
-The [catalogue](DATABASE.md) lives in twiggy. The inspected postgres owner has BYPASSRLS. Only maintenance uses this role through the session pooler. RLS is enabled on both tables, with no policy granting external access. Explicit revocations include PUBLIC, anon, authenticated and service_role. Express uses twiggy_runtime. Auth settings were unchanged.
+The [catalogue](DATABASE.md) lives in twiggy. The inspected postgres owner has BYPASSRLS. Only maintenance uses this role through the session pooler. RLS is enabled on both tables, with no policy granting external access. Explicit revocations include PUBLIC, anon, authenticated and service_role. Express uses twiggy_runtime. Auth settings were unchanged. The Phase 4 SELECT policies scope catalogue reads to the active owner profile city. Column grants omit descriptions. Response allowlists also exclude descriptions, owner data and coordinates. The API rechecks each dish against the current profile and rejects userId in filters. A future write must reload state and repeat safety checks.
 
 Only the database workspace reads root connection variables. Use the packaged CA and verify the Frankfurt host. Run administrative commands through the sanitized wrappers. Never paste driver logs, raw CLI output or environment values into tickets. Restrict Studio to a trusted workstation. GET /health/db intentionally exposes only binary connectivity state.
 

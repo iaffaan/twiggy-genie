@@ -20,7 +20,7 @@ const aliases = new Map(
     tree_nuts: "tree_nut",
   }),
 );
-const allergy = z
+export const allergy = z
   .string()
   .trim()
   .min(1)

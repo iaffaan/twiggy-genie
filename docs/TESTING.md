@@ -96,3 +96,58 @@ No live token expiration cycle was tested. Session persistence alone cannot esta
 ### P3-001 final rerun
 
 On 2026-12-23 npm.cmd run verify, npm.cmd run db:verify and npm.cmd run test:runtime all exited successfully. The final review included staged changes and the rebuilt web output. No migration, seed or live expiry test was run during finalization.
+
+## Phase 4 verification
+
+The 60 initial commerce cases passed using isolated candidates, injected authentication and independent expectations. The hosted runtime rollback test also passed with owner-scoped city reads and no description access.
+
+### Windows and Supabase, 2026-12-24
+
+npm.cmd run verify passed docs:check, typecheck, lint, format:check, test and build. Vitest passed all 154 cases in four files, including 94 unchanged regressions. The commerce HTTP suite uses injected registered cookie and evaluation identities. No live registered credentials were used for search. Distance tests independently check one equatorial degree, the antimeridian and antipodes. Pricing tests cover overflow, configurable rates and exact boundaries.
+
+npm.cmd run db:migrate:deploy applied only the read migration. npm.cmd run db:migrate:status succeeded. npm.cmd run db:verify matched all supplied fields for 120 restaurants and 3,000 dishes, including 430 zeros and eight suspicious descriptions. npm.cmd run test:runtime verified restricted grants, denied description access, 20 Pune restaurants and 500 dishes, zero visibility without a matching city and clean pooled reuse after rollback.
+
+### Live evaluation HTTP results
+
+scripts/verify-commerce.ps1 -Port 46149 passed against the compiled API, including GET /health, GET /health/db, issuance, /api/auth/me, catalogue requests and logout. Each temporary identity used INR 1,000. The independent source filter checked the full eligible count, first 50 dish IDs and selected fields, restaurant IDs, matching counts and minimum prices. These are distinct from full source-to-database verification.
+
+| City | Diet | Excluded | Dishes | Restaurants |
+| --- | --- | --- | ---: | ---: |
+| Bengaluru | veg | peanut | 291 | 18 |
+| Delhi | jain | gluten | 82 | 8 |
+| Mumbai | eggetarian | none | 301 | 18 |
+| Chennai | nonveg | shellfish | 424 | 19 |
+| Bengaluru | veg | dairy | 191 | 18 |
+| Pune | nonveg | none | 475 | 19 |
+| Hyderabad | nonveg | none | 475 | 19 |
+
+R001 and D0001 matched. D0002 and D0010 returned 404 for the vegetarian peanut profile. D0003 and D0004 remained distinct and D0013 retained zero spice. R013 had no orderable menu items. All eight flagged restaurant IDs including R007, R023 and R041 appeared in matching results without description fields. A separate offline fixture injected unrelated malicious instructions. All seven temporary credentials were revoked. Synthetic rows remain under the existing retention policy. No registered profile or catalogue record was edited.
+
+### Owner-performed live PowerShell check · Bengaluru sample
+
+The owner used an evaluation profile with diet veg, allergens ["peanut"], city Bengaluru and budget ₹300. The live request `GET /api/dishes?maxTotal=300&minSpice=4&maxEta=30` returned D0618, D1815, D2114 and D2421, total 4. The owner independently checked all four ETAs and reported zero violations of diet, allergen, budget, location, spice, ETA or availability constraints.
+
+### Independent completeness check · 2026-12-24
+
+[The regression test](../tests/sample-intent.test.ts) reads all 120 restaurants and 3,000 dishes. Its expected result joins by restaurant ID and applies the constraints independently. It uses the spherical law of cosines at the v1 reference point (12.968013, 77.587095), radius 6,371 km, 20 km/h, upward rounding of travel minutes and zero delivery fee. Of 22 candidates before ETA filtering, 18 exceeded 30 minutes. The closest excluded ETA was 32 minutes.
+
+| Dish | Restaurant | INR | Spice | Prep min | Travel min | ETA min |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| D0618 | R025 | 272 | 4 | 15 | 12 | 27 |
+| D1815 | R073 | 272 | 4 | 10 | 17 | 27 |
+| D2114 | R085 | 272 | 4 | 12 | 7 | 19 |
+| D2421 | R097 | 286 | 4 | 10 | 14 | 24 |
+
+These four IDs are the complete set. The offline test uses the real Express route and commerce service with simulated identity storage and an in-memory catalogue reader. It checks the full ordered response against the calculation, the four owner-observed IDs and single-page metadata. It runs in `npm.cmd run test` when the original files are present. It skips when both ignored files are absent and fails on a partial dataset.
+
+The follow-up run passed all 155 tests across five files, including this regression. Root TypeScript, lint and formatting checks passed.
+
+## P4-002 publication review · 2026-12-24
+
+**Owner-performed live evidence.** The earlier PowerShell search used a genuine evaluation bearer for the ₹300 Bengaluru vegetarian profile excluding peanut. The owner reported zero violations and independently checked all four ETAs. See the manual record above.
+
+**Automated regression.** The targeted verbose run of tests/sample-intent.test.ts executed with the original files present. Its independent calculation matched D0618, D1815, D2114 and D2421 exactly. Supertest returned HTTP 200 and the same four results with one page. This replay used injected storage.
+
+**Hosted checks.** npm.cmd run db:verify passed full field parity for 120 restaurants and 3,000 dishes. A read-only metadata query confirmed one completed, non-rolled-back migration matching the local catalogue permission SQL checksum. npm.cmd run test:runtime passed restricted login, column permissions, city-scoped reads, ownership checks, fixture rollback and pooled reuse. No migration, seed or catalogue write was executed for this checkpoint. The [authentication review](FLOW.md) distinguishes live evaluation coverage from registered route mocks (K20).
+
+**Full suite.** npm.cmd run verify passed type checking, lint, formatting, documentation validation, all 155 tests across five files and production builds.

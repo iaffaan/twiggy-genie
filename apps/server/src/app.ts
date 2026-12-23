@@ -1,3 +1,4 @@
+import { commerceRoutes } from "./commerce.js";
 import { identityRoutes, type Services } from "./auth/routes.js";
 import { ping } from "@twiggy/database";
 import express, { type ErrorRequestHandler, type Response } from "express";
@@ -27,6 +28,7 @@ export function createApp(
   config: Config,
   probe: () => Promise<boolean> = ping,
   services?: Services,
+  search?: Parameters<typeof commerceRoutes>[1],
 ) {
   const app = express();
   app.disable("x-powered-by");
@@ -83,6 +85,7 @@ export function createApp(
     res.status(503).json({ status: "error", database: "unavailable" });
   });
   app.use("/api", identityRoutes(config, services));
+  app.use("/api", commerceRoutes(services, search));
   app.use((_req, res) => sendError(res, 404, { code: "NOT_FOUND", message: "Route not found" }));
   app.use(handleError);
   return app;

@@ -3,7 +3,7 @@ AI-powered food ordering platform with MCP integration, conversational commerce 
 
 ## India AI Open · Round 2
 
-Phase 0 covers the engineering plan and a reproducible audit of the supplied food catalog. Phase 1 adds a development page and a health API. Phase 2 adds Supabase PostgreSQL ingestion and database health. Phase 3 adds [authentication and profiles](docs/AUTHENTICATION.md). MCP, ordering and AI remain future work.
+Phase 0 covers the engineering plan and a reproducible audit of the supplied food catalog. Phase 1 adds a development page and a health API. Phase 2 adds Supabase PostgreSQL ingestion and database health. Phase 3 adds [authentication and profiles](docs/AUTHENTICATION.md). Phase 4 adds [personalized catalogue search](docs/COMMERCE.md). MCP, ordering and AI remain future work.
 
 ## Local workspace
 
@@ -26,6 +26,12 @@ The root [.env.example](.env.example) is a reference. Put optional PORT and WEB_
 Express uses RUNTIME_DATABASE_URL for database health and identity. Registered sessions also need SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY in the ignored root .env. Keep the privileged maintenance variables separate from the deployed server. See [provisioning](docs/DATABASE.md). With dev running open /signup, confirm your email, use /login and save /profile. Enter decimal latitude and longitude for a single default delivery address. Reload and sign out.
 
 Run `npm.cmd run test:runtime` separately for the live rollback and pooled isolation checks. With the API listening on local port 4000, run `.\scripts\verify-identity.ps1` for the live two-user check. It creates two temporary profiles, verifies ownership and revokes the tokens. Records remain in storage. Never paste tokens into logs.
+
+## Authenticated commerce API
+
+Run `npm.cmd run dev:server` for the API only, or use the combined dev command. The root scripts build @twiggy/commerce after shared and database. Restart after editing package code. With a saved location and preferences, authenticated clients can query /api/restaurants, /api/restaurants/:id, /api/restaurants/:id/menu, /api/dishes, /api/dishes/:id and /api/cuisines. See [search examples](docs/COMMERCE.md).
+
+Run `.\scripts\verify-commerce.ps1` from a second PowerShell window with the API running on port 4000 and local JSON fixtures present. Use -Port for another port. This separate hosted check creates seven temporary profiles and revokes their bearer tokens. Keep output free of credentials.
 
 ## Phase 2 catalogue
 

@@ -28,6 +28,10 @@ async function verifyRuntime() {
  AND NOT has_table_privilege('twiggy.users','UPDATE,DELETE,TRUNCATE')
  AND NOT has_table_privilege('twiggy.restaurants','INSERT,UPDATE,DELETE')
  AND NOT has_table_privilege('twiggy.dishes','INSERT,UPDATE,DELETE')
+ AND NOT has_column_privilege('twiggy.restaurants','description','SELECT')
+ AND NOT has_any_column_privilege('twiggy.restaurants','UPDATE,INSERT')
+ AND NOT has_any_column_privilege('twiggy.dishes','UPDATE,INSERT')
+ AND (SELECT count(*) FROM pg_class WHERE relnamespace='twiggy'::regnamespace AND relname IN ('restaurants','dishes') AND relrowsecurity AND NOT has_any_column_privilege('anon',oid,'SELECT') AND NOT has_any_column_privilege('authenticated',oid,'SELECT'))=2
  AND NOT has_table_privilege('twiggy._prisma_migrations','SELECT')
  AND NOT has_column_privilege('twiggy.user_profiles','userId','UPDATE')
  AND NOT has_column_privilege('twiggy.evaluation_tokens','digest','UPDATE')
@@ -54,7 +58,16 @@ async function verifyRuntime() {
         `INSERT INTO twiggy.addresses("userId",city,lat,lng,simulated,text,"updatedAt") VALUES ($1,'Pune',1,2,false,'Synthetic',now())`,
         [a],
       );
+      await client.query(`UPDATE twiggy.user_profiles SET city='Pune' WHERE "userId"=$1`, [a]);
+      check(
+        (await client.query("SELECT id FROM twiggy.restaurants WHERE city='Pune'")).rowCount === 20,
+      );
+      check(
+        (await client.query("SELECT id FROM twiggy.restaurants WHERE city<>'Pune'")).rowCount === 0,
+      );
+      check((await client.query("SELECT id FROM twiggy.dishes")).rowCount === 500);
       await context(b, "", hash);
+      check((await client.query("SELECT id FROM twiggy.dishes")).rowCount === 0);
       await client.query(
         `INSERT INTO twiggy.users(id,kind,"expiresAt","updatedAt") VALUES ($1,'evaluation',now()+interval '1 hour',now())`,
         [b],
@@ -118,7 +131,7 @@ async function verifyRuntime() {
  COALESCE(current_setting('twiggy.owner',true),'')='' AND COALESCE(current_setting('twiggy.subject',true),'')=''
  AND COALESCE(current_setting('twiggy.digest',true),'')='' AND NOT EXISTS(SELECT FROM twiggy.users)
  AND NOT EXISTS(SELECT FROM twiggy.user_profiles) AND NOT EXISTS(SELECT FROM twiggy.evaluation_tokens)
- AND NOT EXISTS(SELECT FROM twiggy.addresses) AS safe`);
+ AND NOT EXISTS(SELECT FROM twiggy.addresses) AND NOT EXISTS(SELECT id FROM twiggy.restaurants) AND NOT EXISTS(SELECT id FROM twiggy.dishes) AS safe`);
     check(clean.safe && clean.pid === role.pid);
     console.log(
       "PASS: restricted login, RLS, two identity kinds, owned writes and clean pooled reuse.",

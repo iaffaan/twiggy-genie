@@ -1,4 +1,4 @@
-# Progress · P3-001
+# Progress · P4-002
 
 Use [ ] pending, [~] in progress, [!] blocked, [x] completed and [v] verified. Verification requires evidence for the specific check.
 
@@ -13,7 +13,9 @@ Use [ ] pending, [~] in progress, [!] blocked, [x] completed and [v] verified. V
 - [v] P2-002 Git checkpoint checks passed. Local verify, read-only catalogue comparison and public CA review recorded in [testing](TESTING.md).
 - [v] P3-001 Phase 3 authentication and profiles. Restricted login provisioned and additive migration applied. Live evaluation isolation, role and pooled reuse checks passed. The owner verified five registered browser checks separately. See [manual results](TESTING.md).
 - [v] Phase 3 automated checks. 94 tests, production builds, migration status, read-only catalogue parity and integration scripts. See [testing](TESTING.md).
-- [ ] Phase 4 commerce search.
+- [v] P4-001 authenticated search, menus and estimates. 154 tests, production builds, live city-scoped reads, seven profile comparisons and unchanged catalogue. See [results](TESTING.md).
+- [v] P4-001 follow-up. Owner live sample and independent regression agree on all four results. 155 tests passed with data present.
+- [v] P4-002 Git checkpoint verification passed with 155 tests, read-only catalogue parity, migration checksum and hosted runtime isolation. See [evidence](TESTING.md).
 - [ ] Phase 5 checkout, simulator and guardrails.
 - [ ] Phase 6 MCP and real client.
 - [ ] Phase 7 agent and context.

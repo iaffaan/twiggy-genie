@@ -64,7 +64,7 @@ For changed files stop and review the difference against the original distributi
 
 ## Access and troubleshooting
 
-The inspected postgres role owns the catalogue and bypasses RLS. Both tables have RLS enabled with no application policies. PUBLIC, anon, authenticated and service_role lack catalogue grants. Do not reuse this credential in Next.js. Identity uses separate application checks and RLS as described below. See [security](SECURITY.md).
+The inspected postgres role owns the catalogue and bypasses RLS. Both tables have RLS enabled. Phase 4 added SELECT policies for twiggy_runtime only. PUBLIC, anon, authenticated and service_role lack catalogue grants. Do not reuse this credential in Next.js. Identity uses separate application checks and RLS as described below. See [security](SECURITY.md).
 
 If verification fails, check variable presence, session mode, region, port, CA validity and network reachability without printing configuration. For unexpected history or conflicts, preserve all records and compare deployment status and the intended migration with the owner. Do not reset the database. Keep Studio local and close it immediately after inspection because the role can write.
 
@@ -107,3 +107,7 @@ erDiagram
 The migration creates twiggy_runtime as NOLOGIN NOINHERIT. The current project already has the owner-approved login and ignored local setting. Do not rerun provisioning here. For a new authorized project inspect existing names and privileges first. After migration use a trusted administrative psql session over verified TLS. Use the interactive `\password twiggy_runtime` prompt with a unique random password from a password manager, then `ALTER ROLE twiggy_runtime LOGIN`. Configure RUNTIME_DATABASE_URL privately with pooler username twiggy_runtime followed by a dot and project reference. URL-encode the password. Never enter it in a SQL literal or command argument. Verify with `npm.cmd run test:runtime`.
 
 The runtime can use the schema and identity enums, read and insert policy-scoped rows, edit profile and address fields and set revokedAt. There is no grant to change ownership, update user status, delete, write catalogue data or manage migrations. The client checks role attributes, membership, ownership, create rights and RLS on connection. Missing or unsafe runtime settings fail closed. See [session and policy details](AUTHENTICATION.md).
+
+## Phase 4 catalogue access
+
+Migration 20261224000100_catalogue_reads adds two column-level grants and two SELECT policies. No models, indexes, data or credentials changed. The runtime can read required fields except descriptions and price bands on visible restaurants, and the specified dish fields for those restaurants. Missing owner context returns no rows. See [commerce](COMMERCE.md) and [verification](TESTING.md).

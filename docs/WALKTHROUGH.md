@@ -33,3 +33,13 @@ Open /profile without a session. The shell checks the API and sends an unauthent
 For the separate evaluator journey run [the PowerShell check](../scripts/verify-identity.ps1) against a local API. It verifies two independent owners with identical initial preferences and checks that only A changes. See [authentication](AUTHENTICATION.md) for the lifecycle. Commerce remains planned.
 
 The owner completed the registered journey on 2026-12-23. Also reopen the tab before logout to check session persistence, then sign in again after checking access denial to confirm saved preferences return. These [manual results](TESTING.md) do not cover live expiration.
+
+## Phase 4 catalogue demonstration
+
+Start the API and run [the PowerShell comparison](../scripts/verify-commerce.ps1). On the Bengaluru vegetarian profile with peanut exclusion, compare the two Rava Upma IDs on the R001 menu. D0002 and D0010 are inaccessible for different reasons. D0013 retains spice zero. R013 shows an informational closed menu. Compare the second Bengaluru profile to see why changing only the exclusion changes the available set. See [query parameters](COMMERCE.md). These are API reads. No cart is created.
+
+### Owner-performed live sample search
+
+In PowerShell, the owner used an evaluation profile of `{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":300}` and sent `GET /api/dishes?maxTotal=300&minSpice=4&maxEta=30` with the evaluation bearer kept in memory. The response contained exactly four dishes, D0618, D1815, D2114 and D2421. The owner independently verified all four ETAs and found zero violations across the seven constraints.
+
+To reproduce the separate offline check, run `npm.cmd run test` with the original JSON files present. The [independent calculation](TESTING.md) gives ETAs of 27, 27, 19 and 24 minutes respectively. The next qualifying candidate before the ETA cutoff would take 32 minutes.

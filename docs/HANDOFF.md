@@ -2,13 +2,42 @@
 
 ## Current checkpoint
 
-P3-001 / 2026-12-23 / Codex / Phase 3 accepted. Base P2-002 at 669706d. The checkpoint commit includes [registered sessions, evaluation tokens and profile management](AUTHENTICATION.md). The identity migration and restricted login are already live. Do not repeat provisioning or reseed. RUNTIME_DATABASE_URL is local and ignored. Reserve the postgres role for maintenance.
+P4-002 / 2026-12-24 / Codex / Verified Phase 4 Git checkpoint on main, parent 55fb3c1. Recover the commit with git log and compare HEAD with origin/main. See [commerce](COMMERCE.md), [verification](TESTING.md) and [authentication review](FLOW.md).
 
 ## Evidence and failed approaches
 
-Final npm.cmd run verify passed 94 tests and production builds. npm.cmd run db:verify matched 120 restaurants and 3,000 dishes. npm.cmd run test:runtime passed role, RLS, ownership and pooled reuse checks. The owner separately confirmed all five [manual browser checks](TESTING.md). No live token expiration cycle was tested. See K17 in [known issues](KNOWN_ISSUES.md). The PowerShell smoke check previously required an approved local shell and localhost for IPv6. Its synthetic records remain revoked. No policy change.
+npm.cmd run verify passed 155 tests and production builds. The independent Bengaluru regression ran with both source files present and matched the owner's four live results. npm.cmd run db:verify and npm.cmd run test:runtime passed. The hosted catalogue SELECT migration checksum matches the reviewed SQL. No migration or seed repeated. Live registered commerce and natural token expiry remain unverified (K20 and K17). Keep local data, environment files and generated outputs excluded.
 
 ## Next authorized work
+
+Stop at P4-002. Await authorization before Phase 5.
+
+## Historical P4-001
+
+P4-001 / 2026-12-24 / Codex / Phase 4 verified locally on main, based on P3-001 at 55fb3c1. Changes are uncommitted and unstaged. Recover the working tree including untracked files. See [commerce](COMMERCE.md), [flow](FLOW.md), DEC-031 through DEC-037 and [results](TESTING.md).
+
+Follow-up on 2026-12-24. The owner verified the live Bengaluru sample in PowerShell. The separate source-based regression confirmed exactly four matches. npm.cmd run test now passes 155 tests with the supplied JSON files. Root TypeScript, lint and formatting checks passed. No production changes for this follow-up.
+
+### Evidence and failed approaches
+
+- Preflight found no restricted catalogue SELECT rights. Applied migration 20261224000100_catalogue_reads once. Status current. Preserve the new migration file and do not repeat provisioning or seeding. The runtime has only city-scoped column reads, without description access.
+- npm.cmd install --offline --ignore-scripts --no-audit --no-fund linked @twiggy/commerce 0.1.0. No external packages added. npm.cmd run verify passed strict type checks, lint, format:check, 154 tests and production builds. Final npm.cmd run docs:check covered 20 documents and 37 decisions.
+- npm.cmd run db:verify matched every original catalogue field. npm.cmd run test:runtime passed rollback and pooled isolation. scripts/verify-commerce.ps1 passed with seven hosted evaluation profiles on the compiled API and revoked all tokens. Registered commerce routes were exercised with mocks. Live expiry remains untested.
+- Stopped the temporary older API on port 4000 after confirming its process identity when stdin was unavailable. Test API on 46149 also stopped. Use npm.cmd run dev:server to restart. Existing web dev process was left alone.
+
+### Next authorized work
+
+Phase 4 implementation finished. Publication tracked above.
+
+## Historical P3-001
+
+P3-001 / 2026-12-23 / Codex / Phase 3 accepted. Base P2-002 at 669706d. The checkpoint commit includes [registered sessions, evaluation tokens and profile management](AUTHENTICATION.md). The identity migration and restricted login are already live. Do not repeat provisioning or reseed. RUNTIME_DATABASE_URL is local and ignored. Reserve the postgres role for maintenance.
+
+### Evidence and failed approaches
+
+Final npm.cmd run verify passed 94 tests and production builds. npm.cmd run db:verify matched 120 restaurants and 3,000 dishes. npm.cmd run test:runtime passed role, RLS, ownership and pooled reuse checks. The owner separately confirmed all five [manual browser checks](TESTING.md). No live token expiration cycle was tested. See K17 in [known issues](KNOWN_ISSUES.md). The PowerShell smoke check previously required an approved local shell and localhost for IPv6. Its synthetic records remain revoked. No policy change.
+
+### Next authorized work
 
 Stop at Phase 3. Await separate authorization for Phase 4. Recover the checkpoint commit with git log and compare main with origin/main before subsequent work.
 

@@ -601,3 +601,143 @@ Append every meaningful technology, library choice or installation, algorithm, a
 - Affected files — apps/server/src/auth/store.ts, tests/identity.test.ts, scripts/verify-runtime.mjs, scripts/verify-identity.ps1
 - Verification method — Run npm verification, test:runtime and PowerShell check separately.
 - Related decisions — DEC-013, DEC-028
+
+## DEC-031 · Commerce service and dependencies
+
+- Decision ID — DEC-031
+- Date — 2026-12-24
+- Agent — Codex
+- Development phase — 4
+- Status — Accepted
+- Problem — Keep future transports consistent.
+- Context — Express and later MCP need identical safety checks.
+- Selected approach — A private TypeScript ESM workspace accepts trusted profiles and validated filters. Reuse shared contracts and database access.
+- Alternatives considered — Controller logic or an external search server.
+- Why this approach was selected — A small service can be tested without a network.
+- Why other approaches were rejected — Separate controllers drift and external services add operations for 3,000 items.
+- Advantages — No third-party installation. npm install --offline --ignore-scripts linked @twiggy/commerce 0.1.0 locally.
+- Disadvantages — Dependent workspaces need a rebuild.
+- Trade-offs — Root scripts compile dependencies in order.
+- Affected files — packages/commerce, packages/shared/src/commerce.ts, apps/server/src/commerce.ts, package.json and package-lock.json
+- Verification method — Run typecheck, tests and production builds.
+- Related decisions — DEC-008, DEC-011, DEC-027
+
+## DEC-032 · Catalogue read boundary
+
+- Decision ID — DEC-032
+- Date — 2026-12-24
+- Agent — Codex
+- Development phase — 4
+- Status — Accepted
+- Problem — Runtime initially cannot select any catalogue rows.
+- Context — Hosted inspection found enabled RLS, no policies and two indexes per table.
+- Selected approach — Add column SELECT grants only to twiggy_runtime. Restaurant policy checks active owner profile city, dishes inherit visible restaurants. Exclude descriptions from grants, Prisma and response schemas.
+- Alternatives considered — Use owner login or table-wide access.
+- Why this approach was selected — Restricts projection and prevents missing city filters from exposing other locations.
+- Why other approaches were rejected — Owner bypasses RLS and broad projections include hostile data.
+- Advantages — No new tables, credentials or catalogue edits.
+- Disadvantages — Policies require owner context and profile lookups.
+- Trade-offs — Trust only parameterized transaction-local scope. Text remains untrusted.
+- Affected files — 20261224000100_catalogue_reads/migration.sql, packages/commerce/src/repository.ts, scripts/verify-runtime.mjs
+- Verification method — Test city visibility, description denial and pooled reuse.
+- Related decisions — DEC-019, DEC-028
+
+## DEC-033 · Search plan and stable ordering
+
+- Decision ID — DEC-033
+- Date — 2026-12-24
+- Agent — Codex
+- Development phase — 4
+- Status — Accepted
+- Problem — Filter before counting while preserving duplicate names.
+- Context — The city and restaurant indexes already bound the fixture.
+- Selected approach — Nested Prisma selects push IDs, city, open state, rating, diet, exclusions, spice and price to PostgreSQL. Match normalized substrings in memory. Derive alphabetical cuisines only from matching restaurants. Rank exact then prefix then substring. Sort ties by original ID and page last.
+- Alternatives considered — Early SQL pagination, N+1 reads or embeddings.
+- Why this approach was selected — An early page may lose eligible rows after travel checks.
+- Why other approaches were rejected — Extra queries increase latency and vector search cannot enforce hard restrictions.
+- Advantages — Accurate counts and predictable pages.
+- Disadvantages — Application memory grows with the city.
+- Trade-offs — Revisit query plans beyond the current 500 dishes per city.
+- Affected files — packages/commerce/src/index.ts and repository.ts
+- Verification method — Compare source counts, IDs, pagination and tied prices.
+- Related decisions — DEC-018, DEC-031
+
+## DEC-034 · Eligibility and availability
+
+- Decision ID — DEC-034
+- Date — 2026-12-24
+- Agent — Codex
+- Development phase — 4
+- Status — Accepted
+- Problem — A cheap unsafe dish must not qualify a restaurant.
+- Context — Profiles and queries can disagree. The fixture includes closed venues and zero spice.
+- Selected approach — Intersect diets, union normalized exclusions, and require one dish to pass every filter. Use inclusive 0 to 5 spice. Use is_open as authority and preserve hours for information. Closed menus always mark items unavailable.
+- Alternatives considered — Separate existence checks or system clock checks.
+- Why this approach was selected — Each summary can be traced to eligible items and runs are repeatable.
+- Why other approaches were rejected — Different dishes can satisfy split checks. Local time changes outcomes.
+- Advantages — Direct lookups share safety restrictions.
+- Disadvantages — No time-based scheduling or allergy guarantees.
+- Trade-offs — Permit informational closed results without suggesting orderability.
+- Affected files — packages/commerce/src/policy.ts and index.ts, packages/shared/src/identity.ts
+- Verification method — Run four diet and seven allergen cases, hostile fixtures and R013.
+- Related decisions — DEC-029, DEC-033
+
+## DEC-035 · Straight-line travel and ETA
+
+- Decision ID — DEC-035
+- Date — 2026-12-24
+- Agent — Codex
+- Development phase — 4
+- Status — Accepted
+- Problem — Filter by delivery minutes without road data.
+- Context — Preparation is supplied, travel speed is unspecified.
+- Selected approach — Use clamped Haversine with 6371 km radius from selected coordinates. Round travel minutes up at configurable 20 km/h, add prep, show fastest matching restaurant ETA.
+- Alternatives considered — Paid routing or rounding distances before filtering.
+- Why this approach was selected — A deterministic city-speed assumption supports boundary testing.
+- Why other approaches were rejected — External maps change results and early rounding can change eligibility.
+- Advantages — No service dependencies.
+- Disadvantages — Straight lines omit roads and traffic.
+- Trade-offs — The fastest dish may differ from the cheapest. Future multi-item estimates can pass the longest preparation.
+- Affected files — packages/commerce/src/policy.ts and index.ts
+- Verification method — Test antipodes, tiny distances, 4 km and a 30 minute cutoff.
+- Related decisions — DEC-029, DEC-034
+
+## DEC-036 · Estimated INR totals
+
+- Decision ID — DEC-036
+- Date — 2026-12-24
+- Agent — Codex
+- Development phase — 4
+- Status — Accepted
+- Problem — Distinguish item price and payable limits.
+- Context — The brief sets no fees. Data uses whole rupees.
+- Selected approach — Use checked integer rupees for quantity subtotal and totals. Zero baseline with an optional fee per started kilometre. maxTotal replaces the stored budget and maxPrice remains independent.
+- Alternatives considered — Mandatory surcharges or treating price caps as budget overrides.
+- Why this approach was selected — A free baseline keeps valid example budgets feasible.
+- Why other approaches were rejected — Arbitrary charges change feasibility. Ignoring fees violates explicit caps.
+- Advantages — Exact arithmetic without invented taxes.
+- Disadvantages — Fractional charges need a future minor-unit conversion.
+- Trade-offs — Explicit policy injection avoids client changes to fees.
+- Affected files — packages/commerce/src/policy.ts, packages/shared/src/commerce.ts
+- Verification method — Check exact totals with and without fees, quantity and overflow.
+- Related decisions — DEC-034, DEC-035
+
+## DEC-037 · Independent live comparison
+
+- Decision ID — DEC-037
+- Date — 2026-12-24
+- Agent — Codex
+- Development phase — 4
+- Status — Accepted
+- Problem — Mock success cannot establish real grants or data quality.
+- Context — Real evaluation tokens support revocation.
+- Selected approach — Read original JSON in PowerShell and independently compute allowed IDs and counts for seven profiles. Revoke in finally. Use rollback fixtures for SQL checks.
+- Alternatives considered — Call the same eligibility code in the oracle or exercise registered accounts.
+- Why this approach was selected — An independent filter can expose projection and ranking errors.
+- Why other approaches were rejected — Shared code repeats bugs and personal accounts would introduce unwanted edits.
+- Advantages — Covers all six cities and eight hostile rows.
+- Disadvantages — Repeated API calls and revoked records remain.
+- Trade-offs — Compare first 50 IDs plus full counts and summaries, with selected direct lookups.
+- Affected files — scripts/verify-commerce.ps1, scripts/verify-runtime.mjs, tests/commerce.test.ts
+- Verification method — Run both scripts separately from offline tests.
+- Related decisions — DEC-030, DEC-032

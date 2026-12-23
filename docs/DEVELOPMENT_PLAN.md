@@ -1,6 +1,6 @@
 # Development plan
 
-Phase 1 verified locally on Windows. CI remains unverified. Phase 2 catalogue storage verified against hosted Supabase. Phase 3 implementation and evidence are tracked in [testing](TESTING.md). Phase 4 remains pending. Each row is a proposed engineering milestone. M and G references follow the [brief](REQUIREMENTS.md). Keep safety tests alongside each feature. Capture evidence before marking a gate verified.
+Phase 1 verified locally on Windows. CI remains unverified. Phase 2 catalogue storage verified against hosted Supabase. Phase 3 implementation and evidence are tracked in [testing](TESTING.md). Phase 4 implements [personalized read endpoints](COMMERCE.md). Phase 5 remains pending. Each row is a proposed engineering milestone. M and G references follow the [brief](REQUIREMENTS.md). Keep safety tests alongside each feature. Capture evidence before marking a gate verified.
 
 | Phase | Depends on | Tasks | Acceptance and verification |
 | --- | --- | --- | --- |

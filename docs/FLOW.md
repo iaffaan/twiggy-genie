@@ -269,3 +269,53 @@ Session verification separates mocked services from hosted checks in [testing](T
 After CredentialsForm.submit succeeds, router.replace opens /profile. ProfilePage calls profile on mount, including reload and tab reopen. The browser sends the API cookies. authenticate verifies the access credential and store.registered resolves the same subject to its existing UUID. ProfilePage.save sends a validated PATCH. store.profile commits address and preference edits together.
 
 ProfilePage.logout calls POST /api/auth/logout. The route clears both cookies at their original paths and requests local sign-out. The browser returns to /login. A subsequent protected load without a session fails its refresh attempt and redirects. Signing in again resolves the saved profile by the verified subject. The owner checked persistence, sign-out, access denial and return login. Live expiry remains untested.
+
+## Phase 4 session · Codex · 2026-12-24
+
+Added authenticated search and a transport-independent workspace to keep filters consistent for future callers. The existing identity router applies its Origin and no-store middleware before commerce. [Contracts and estimates](COMMERCE.md) describe fields. DEC-031 through DEC-037 explain the choices.
+
+```mermaid
+sequenceDiagram
+  participant C as Client
+  participant E as commerceRoutes
+  participant A as Authentication and store
+  participant S as catalogue
+  participant P as Restricted Prisma
+  C->>E: GET resource with filters
+  E->>A: authenticate then profile
+  A-->>E: Verified owner and stored preferences
+  E->>S: search with resource, query and path ID
+  S->>S: query and restrictions
+  S->>P: read city candidates under local owner
+  P-->>S: Selected restaurants with filtered dishes
+  S->>S: distance, eligibility, estimate, price
+  S->>S: Aggregate, sort, page and validate
+  S-->>E: Allowlisted result or SearchError
+  E-->>C: JSON
+```
+
+Paths under packages/commerce/src unless qualified.
+
+| Function and file | Purpose and inputs | Output | Caller and calls | Effects | Errors |
+| --- | --- | --- | --- | --- | --- |
+| apps/server/src/app.ts createApp and apps/server/src/commerce.ts commerceRoutes, register | Mount six GET paths after identity using injectable services | Express router and JSON | createApp calls commerceRoutes, each handler calls authenticate(services,true), repo.profile and search | Auth and owner-scoped profile reads | 401 on missing identity, SearchError mapping, handleError sanitizes unexpected failures |
+| index.ts catalogue and search | Bind reader and policy, then consume trusted profile, resource, filters and path ID | Typed result | HTTP handler calls query, restrictions, read, matches, distance, eligibility, estimate, price, order and page | Reads candidates, calculates summaries and validates schemas | 422 for missing profile inputs or city conflict, absent throws 404 |
+| index.ts query | Validate input and reconcile path and rating defaults | Parsed search options | search calls shared schemas in packages/shared/src/commerce.ts | Sets defaults only on parsed values | 400 invalid parameters or unsupported allergens |
+| policy.ts restrictions and compatible | Intersect profile and requested diets, merge allergens, choose budget | Allowed categories, Jain requirement, exclusion set, cap | search calls restrictions then compatible | Pure calculation | Missing diet denied |
+| repository.ts read | Apply owner, city, query and derived rules | Promise of candidate rows | search calls database transaction, set_config and restaurant.findMany with nested dish selection | Transaction-local scope, no catalogue writes | Driver failures propagate without client details |
+| policy.ts distance, travel and estimate | Compute km from two points then travel and ETA from speed and prep | Kilometres and minute estimates | search and eligibility call helpers | Pure arithmetic | RangeError for invalid coordinates, speed or units |
+| policy.ts price and unit | Check amount, distance, optional fee rate and quantity | Subtotal, delivery and estimated total | search and eligibility call price then unit | Checked integer operations | Invalid units or overflow rejected |
+| policy.ts eligibility | Evaluate one dish, open flag, distance, query, restrictions and policy | Boolean and reason codes | search calls eligibility, price and estimate | Only a closed-only failure can be shown for informational browsing | Reject diet, allergens, price, spice, distance, ETA or total violations |
+| index.ts normalize, matches, rank, sortKey, compare, order and page | Match names and order eligible rows by sort option and ID | Page with eligible counts | search uses stable comparator and slices results last | Sorts local arrays | Empty pages allowed |
+| scripts/verify-commerce.ps1 Invoke-Commerce and Assert-Commerce | Compare local API with independent source calculations | Summary by profile | Script calls local endpoints and reads supplied JSON | Creates isolated evaluations then revokes in finally | Sanitized stage failure |
+| scripts/verify-runtime.mjs verifyRuntime | Check effective grants and city scope | Pass or failure | npm.cmd run test:runtime calls pg | Synthetic Pune owner reads city, switches owner then rolls back | Denied description access and clean pooled reuse required |
+
+Session verification is recorded in [testing](TESTING.md). No registered profiles were changed. The temporary Phase 3 API was stopped to free port 4000. The live commerce check used a separate compiled server on port 46149 and stopped it afterwards.
+
+### P4-001 sample regression follow-up
+
+In tests/sample-intent.test.ts the offline Vitest case calls loadDataset and expectedDishes(data). This pure function joins source IDs, filters eligible rows and independently calculates spherical distance and ETA. It returns sorted expected dish fields. Supertest calls the Express route with injected identity storage and an in-memory reader. Validation errors, a partial dataset or any response mismatch fail the test. No hosted writes occur. See [owner evidence](TESTING.md).
+
+### P4-002 authentication review
+
+No execution paths changed during publication. Production apps/server/src/index.ts calls createApp(config) without test overrides. In apps/server/src/commerce.ts all six routes run authenticate(services, true). For registered access, apps/server/src/auth/provider.ts calls Supabase getUser before store.registered maps the subject. Evaluation access uses store.evaluation to check the presented token digest, expiry and revocation. Both branches populate res.locals.user. store.profile checks that owner's identity kind and active state. The commerce reader sets twiggy.owner from the resolved profile UUID inside its restricted transaction. The query schema rejects userId. See [coverage limits](KNOWN_ISSUES.md) K20.

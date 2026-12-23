@@ -49,3 +49,15 @@ Recovered P2-002. Inspected privileges and Auth settings read-only.
 Created user, profile, address and token models and a separate restricted login. Split runtime and maintenance clients.
 
 Installed the three pinned API dependencies and added shared validation, server Auth, evaluation minting, profile storage and browser pages. Added a runtime integration check, a two-user PowerShell smoke test, 52 offline tests, the [authentication guide](AUTHENTICATION.md) and updated project records. See [evidence](TESTING.md). The owner confirmed profile persistence across reload and return login, tab session persistence, logout redirect and post-logout access denial. No catalogue import. Live expiry remains untested.
+
+## P4-001 · 2026-12-24 · Phase 4 verified
+
+Recovered P3-001. Added restricted catalogue read migration and private commerce workspace.
+
+Added six authenticated catalogue routes, shared request and response schemas, the Prisma reader, eligibility, Haversine ETA and pricing helpers. Updated root build order, runtime test, documentation checker and project guides. Added 60 tests, the PowerShell comparison and [commerce guide](COMMERCE.md). The only live deployment was a scoped SELECT migration. Seven synthetic test identities remain with revoked tokens. No cart or ordering work.
+
+Recorded owner live Bengaluru sample verification and added tests/sample-intent.test.ts to check the complete response from the original dataset. Production logic unchanged.
+
+## P4-002 · 2026-12-24 · Git checkpoint
+
+Verified the Phase 4 commerce workspace, contracts, six routes, scoped read migration and sample regression. Recorded authentication coverage limits and separate manual and automated evidence. No further runtime changes or database deployment.

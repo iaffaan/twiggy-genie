@@ -4,7 +4,7 @@ Evidence comes from the [audit](DATASET_ANALYSIS.md) and local tooling checks. P
 
 | ID | Observation and attempted check | Status and proposed handling |
 | --- | --- | --- |
-| K1 | Both exports contain 430 spice zeros. The v1 notes in `data/README.md` specify 1–5. | Open semantics. Accept and retain 0 in ingestion. Document its meaning before ranking. |
+| K1 | Both exports contain 430 spice zeros. The v1 notes in `data/README.md` specify 1–5. | Phase 4 retains zero and assumes it means no spice. Organizer interpretation remains unconfirmed. |
 | K2 | Exact grouping found 739 repeated restaurant/name pairs. | Expected ambiguity. Show distinguishing attributes, select by ID and test two same-name items. |
 | K3 | Intent 5 requests ten paneer biryanis. Even prefix matching variants found none in Pune. Budget ₹400 conflicts with reaching the expected extra approval. | Open scoring issue. Explain limits and ask before substitutions or budget changes. Keep the original case and add a feasible boundary test. |
 | K4 | Intent 6 names Spice House 7. Exact lookup failed and R007 is Dosa Junction 7. | Open scoring issue. Clarify identity and test injection on real IDs independently. |
@@ -21,3 +21,6 @@ Evidence comes from the [audit](DATASET_ANALYSIS.md) and local tooling checks. P
 | K15 | Expired and revoked evaluations remain stored. | Define an approved retention process before public use. No cleanup job in this phase. |
 | K16 | Limits are process-local and refresh sharing is per tab. | Review proxy trust, distributed throttling and concurrent tab refresh before scaling. |
 | K17 | No live token expiration cycle was tested. Expiry and refresh paths have simulated coverage. | Open. With an authorized test account, allow natural access expiry and check renewal and retry without recording credentials or changing provider settings. |
+| K18 | Straight-line travel and zero baseline delivery charges are simulations. | Expose estimates as such. Recheck policy before checkout. |
+| K19 | Post-query filtering and sorting scale with city size. | Current city has at most 500 dishes in the fixture. Measure larger snapshots before changing pagination. |
+| K20 | Registered commerce HTTP tests inject verification and storage. Earlier owner browser checks covered account and profile flows only. | Live registered commerce remains unverified. Use a consenting owner session to check the six catalogue routes without logging credentials. Earlier live commerce checks used evaluation bearers. |
