@@ -7,8 +7,13 @@ export const healthSchema = z.strictObject({
 });
 export type HealthResponse = z.infer<typeof healthSchema>;
 export const apiErrorSchema = z.strictObject({
-  error: z.strictObject({ code: z.string().min(1), message: z.string().min(1) }),
+  error: z.strictObject({
+    code: z.string().min(1),
+    message: z.string().min(1),
+    details: z.record(z.string(), z.unknown()).optional(),
+  }),
 });
 export type ApiErrorResponse = z.infer<typeof apiErrorSchema>;
 export * from "./identity.js";
 export * from "./commerce.js";
+export * from "./cart.js";

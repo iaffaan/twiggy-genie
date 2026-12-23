@@ -43,3 +43,21 @@ Start the API and run [the PowerShell comparison](../scripts/verify-commerce.ps1
 In PowerShell, the owner used an evaluation profile of `{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":300}` and sent `GET /api/dishes?maxTotal=300&minSpice=4&maxEta=30` with the evaluation bearer kept in memory. The response contained exactly four dishes, D0618, D1815, D2114 and D2421. The owner independently verified all four ETAs and found zero violations across the seven constraints.
 
 To reproduce the separate offline check, run `npm.cmd run test` with the original JSON files present. The [independent calculation](TESTING.md) gives ETAs of 27, 27, 19 and 24 minutes respectively. The next qualifying candidate before the ETA cutoff would take 32 minutes.
+
+## Phase 5A persistent cart walkthrough
+
+Think of the cart as a locked shopping basket belonging strictly to one authenticated user inside PostgreSQL.
+
+- **One restaurant at a time**: adding a dish from `R073` while holding `D0618` from `R025` returns HTTP `409 CART_RESTAURANT_CONFLICT` without erasing your basket. Removing the last item clears the restaurant link so you can switch freely.
+- **Server computes every number**: prices, subtotals, delivery fees (charged once), concurrent ETA (`max(prep_minutes) + travel`), and the `> ₹2,000` approval flag are always recomputed from database rows — client-supplied prices or approval booleans are rejected.
+- **Add vs. set vs. atomic replace**: `POST /api/cart/items` adds to quantity, `PATCH /api/cart/items/:dishId` sets the exact final quantity, and `POST /api/cart/items/:dishId/replace` swaps dishes inside a single database transaction so a failed swap never loses your original item.
+- **Optimistic versioning & locking**: every real change increments `version` by 1. Passing `expectedVersion` stops stale updates with HTTP `409 CART_VERSION_CONFLICT`, and PostgreSQL advisory locks serialize simultaneous requests from the same user so no updates are lost.
+- **Profile changes stay safe**: adding a dairy allergy after adding paneer marks the paneer ineligible (`checkoutEligible: false`), blocks quantity increases, and still lets you remove it cleanly. City changes hide old catalogue rows via RLS without crashing `GET /api/cart`.
+
+Run `.\scripts\verify-cart.ps1` against a running API to exercise Scenarios A–K live with isolated temporary evaluation tokens.
+
+Note: `checkoutEligible: true` only means the cart is ready to enter **checkout preview** (Phase 5B). It never authorizes placing an order without an expiring single-use confirmation bound to the cart version and (above ₹2,000) separate high-value approval.
+
+### Owner-performed manual cart verification (2026-12-24)
+
+With a Bengaluru vegetarian peanut-allergic evaluation profile (default budget ₹500), the project owner manually verified adding `D0618` (₹272, v1), setting quantity to 2 (₹544, v2, `exceedsDefaultBudget: true`), setting quantity to 8 (₹2,176, v3, `requiresHighValueApproval: true`), rejecting cross-restaurant `D1815` (`CART_RESTAURANT_CONFLICT`) with state unchanged, clearing the cart (₹0, v4, `checkoutEligible: false`), and rejecting `D0010` (`ALLERGEN_CONFLICT`) and `D0002` (`DIET_RESTRICTED`).

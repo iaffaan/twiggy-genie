@@ -1,4 +1,4 @@
-# Progress · P4-002
+# Progress · P5A-002
 
 Use [ ] pending, [~] in progress, [!] blocked, [x] completed and [v] verified. Verification requires evidence for the specific check.
 
@@ -17,6 +17,10 @@ Use [ ] pending, [~] in progress, [!] blocked, [x] completed and [v] verified. V
 - [v] P4-001 follow-up. Owner live sample and independent regression agree on all four results. 155 tests passed with data present.
 - [v] P4-002 Git checkpoint verification passed with 155 tests, read-only catalogue parity, migration checksum and hosted runtime isolation. See [evidence](TESTING.md).
 - [ ] Phase 5 checkout, simulator and guardrails.
+- [v] Phase 5A persistent cart management and deterministic safety (`carts`/`cart_items` migration, RLS, 6 endpoints, 181 tests, live Scenarios A–K). See [CART.md](CART.md) and [testing](TESTING.md).
+- [v] P5A-002 Git checkpoint verification (owner manual PowerShell checks, migration checksum match, `checkoutEligible` preview-only contract `DEC-046`, secret scan, commit and push to `main`).
+- [ ] Phase 5B order preview and transactional checkout.
+- [ ] Phase 5C order lifecycle and tracking.
 - [ ] Phase 6 MCP and real client.
 - [ ] Phase 7 agent and context.
 - [ ] Phase 8 web interface.

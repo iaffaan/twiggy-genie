@@ -1,6 +1,6 @@
 # Security design
 
-M1–M5 define the required protections in the [brief](REQUIREMENTS.md). Local HTTP protections and hosted catalogue controls are implemented. Identity and catalogue eligibility are implemented. Purchase controls remain proposed.
+M1–M5 define the required protections in the [brief](REQUIREMENTS.md). Local HTTP protections and hosted catalogue controls are implemented. Identity, catalogue eligibility and persistent cart safety validation (Phase 5A) are implemented. Order preview, confirmation and placement controls remain proposed for Phase 5B/5C.
 
 ## Local Phase 1 controls
 
@@ -46,3 +46,7 @@ Reviewed bearer parsing and precedence, provider verification, active identities
 Profile writes accept only editable fields. Owner checks, restricted grants and transaction-local RLS work together. The runtime check exercises cross-owner reads and writes and pooled reuse. Keep maintenance credentials outside deployed application configuration. Review the Git index and rebuilt web assets for configured secrets, token patterns, private keys and connection URLs before publication.
 
 For P3-001 the targeted scan covered all 80 index files and 100 production static and rendered app files. No configured secrets, credential patterns or excluded files were flagged. Only the placeholder .env.example is tracked. The supplied data remains ignored.
+
+## Phase 5A cart controls
+
+Persistent carts enforce RLS on `carts` and `cart_items` scoped strictly to transaction-local `twiggy.owner`, with least-privilege column updates (immutable `id`, `user_id`, `cart_id`, `dish_id`, `created_at`) and no runtime `DELETE` on `carts`. Strict Zod schemas reject client-supplied `userId`, prices, subtotals, delivery fees, totals and approval flags. Every add, increase and replacement re-validates authoritative catalogue data for location, availability, diet, normalized allergens (failing closed on unknown dish allergen metadata when exclusions exist), single-restaurant ownership and explicit order budget inside a per-owner advisory-locked transaction. CORS now permits `DELETE` strictly from the configured `WEB_ORIGIN`. See [cart architecture](CART.md).

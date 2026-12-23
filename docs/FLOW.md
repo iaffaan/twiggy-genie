@@ -319,3 +319,74 @@ In tests/sample-intent.test.ts the offline Vitest case calls loadDataset and exp
 ### P4-002 authentication review
 
 No execution paths changed during publication. Production apps/server/src/index.ts calls createApp(config) without test overrides. In apps/server/src/commerce.ts all six routes run authenticate(services, true). For registered access, apps/server/src/auth/provider.ts calls Supabase getUser before store.registered maps the subject. Evaluation access uses store.evaluation to check the presented token digest, expiry and revocation. Both branches populate res.locals.user. store.profile checks that owner's identity kind and active state. The commerce reader sets twiggy.owner from the resolved profile UUID inside its restricted transaction. The query schema rejects userId. See [coverage limits](KNOWN_ISSUES.md) K20.
+
+## Phase 5A session · Antigravity · 2026-12-24
+
+Added persistent single-restaurant cart management, deterministic safety validation, atomic dish replacement, optimistic versioning and RLS-protected `carts` and `cart_items` tables. All business logic lives inside `packages/commerce/src/cart/` independently of Express, Next.js, Gemini and MCP. Express mounts `cartRoutes` after `commerceRoutes` and adds `DELETE` to CORS `methods`.
+
+```mermaid
+sequenceDiagram
+  participant C as Client
+  participant R as cartRoutes
+  participant A as authenticate and store
+  participant S as createCartService
+  participant D as prismaCartStore
+  participant P as PostgreSQL (RLS)
+  C->>R: GET/POST/PATCH/DELETE /api/cart...
+  R->>A: Verify bearer or HttpOnly cookie
+  A-->>R: res.locals.user + current Profile
+  R->>S: Call cart method with Profile and untrusted input
+  S->>S: Strict Zod input validation
+  S->>D: transact(owner, { mutate })
+  D->>P: set_config('twiggy.owner', owner, true)
+  opt mutate = true
+    D->>P: pg_advisory_xact_lock(owner, 2)
+  end
+  D-->>S: Locked CartRecord and CartItemRow[]
+  S->>S: Version check, restrictions, safety, restaurant, budget
+  S->>D: Persist items + cart version + 1 (if material change)
+  D->>P: Commit or rollback on error
+  S-->>R: Validated CartResponse or CartError
+  R-->>C: JSON response or structured error
+```
+
+```mermaid
+flowchart TD
+  Add[POST /api/cart/items or replace] --> Ver{expectedVersion OK?}
+  Ver -- no --> C409[409 CART_VERSION_CONFLICT]
+  Ver -- yes --> Restrict[Intersect diet, union allergens, min explicitBudget]
+  Restrict --> Fetch[Fetch authoritative dish and restaurant under RLS]
+  Fetch --> Eligible{Open, city match, diet, allergens ok?}
+  Eligible -- no --> Fail[404 DISH_NOT_FOUND or 422 safety error]
+  Eligible -- yes --> Rest{Matches cart restaurant or cart empty?}
+  Rest -- no --> R409[409 CART_RESTAURANT_CONFLICT]
+  Rest -- yes --> Qty{Quantity 1..50 and <= existing on replace?}
+  Qty -- no --> Q400[400 INVALID_QUANTITY]
+  Qty -- yes --> Totals[Compute subtotal + 1 delivery fee + max prep ETA]
+  Totals --> Bud{total <= explicitBudget?}
+  Bud -- no --> B422[422 EXPLICIT_BUDGET_EXCEEDED]
+  Bud -- yes --> Write[Write cart_items + update carts version+1]
+```
+
+What these pieces do in plain language:
+- **Advisory transaction lock**: like taking a single ticket at a deli counter for your user ID so two simultaneous taps on "Add to cart" wait their turn in PostgreSQL instead of overwriting each other.
+- **Separate cart and catalogue reads**: `cart_items` are loaded independently from `dishes` and `restaurants` so changing your profile city never crashes `GET /api/cart` — hidden items simply show up as unavailable so you can delete them safely.
+- **Optimistic version (`expectedVersion`)**: every real cart change increases `version` by 1. Sending an old version fails with HTTP `409` so stale screens or agents never overwrite newer edits.
+
+Paths under `packages/commerce/src/cart` unless qualified.
+
+| Function and file | Purpose and inputs | Output | Caller and calls | Effects | Errors |
+| --- | --- | --- | --- | --- | --- |
+| `apps/server/src/cart.ts` `cartRoutes`, `parseExpectedVersion`, `sendCartError` | Mount six `/api/cart` routes, parse optional `expectedVersion` from query/body, format `CartError` | Express router and JSON | `createApp` mounts after `commerceRoutes`; handlers call `authenticate(services, true)`, `repo.profile` and `CartService` | Auth, profile reload and HTTP error mapping | 400 invalid/conflicting input, 401 unauthenticated, `CartError` statuses |
+| `service.ts` `createCartService` | Bind `CartStore` and `Policy` into `getCart`, `addItem`, `setItemQuantity`, `removeItem`, `replaceItem`, `clearCart` | `CartService` | `cartRoutes` (or future MCP tools) call service methods with trusted `Profile` | Transactional cart reads/writes; version +1 on material changes only | `CartError` (400/404/409/422) |
+| `validation.ts` `validateProfileForCartMutation`, `effectiveCartRestrictions`, `narrowDiet` | Validate delivery location/diet; intersect diets, union normalized allergens, take `min(explicitBudget)` | `CartRestrictions` | `service.ts` calls before every mutation and revalidation | Pure checks; never weakens profile or existing cart restrictions | `PROFILE_INCOMPLETE`, `LOCATION_UNAVAILABLE` |
+| `validation.ts` `checkDishSafety`, `assertDishEligibleForCart` | Check city, `is_open`, diet (`compatible()`), normalized allergens and metadata completeness | Safety flags or verified dish/restaurant | `pricing.ts` for revalidation; `service.ts` for mutations | Pure checks; unknown allergen metadata fails closed when exclusions exist | `DISH_NOT_FOUND`, `RESTAURANT_CLOSED`, `DIET_RESTRICTED`, `ALLERGEN_CONFLICT`, `LOCATION_UNAVAILABLE`, `CART_ITEM_UNAVAILABLE` |
+| `validation.ts` `validatePositiveQuantity`, `validateAddedQuantity` | Enforce whole integers `1..50` and prevent cumulative overflow | Valid integer | `service.ts` on add, set and replace | Pure checked arithmetic | `INVALID_QUANTITY` (400) |
+| `pricing.ts` `calculateDeliveryForCart`, `buildCartResponse`, `assertProposedBudget` | Compute item subtotals, single delivery fee, `max(prep_minutes) + travel` ETA, budget flags, `> 2000` approval flag, warnings and `checkoutEligible` | Validated `CartResponse` | `service.ts` calls `policy.ts` `distance`, `estimate`, `price` and `cartResponseSchema.parse` | Pure calculation; zero totals and null ETA on empty carts | `EXPLICIT_BUDGET_EXCEEDED`, `RangeError` on overflow |
+| `repository.ts` `prismaCartStore.transact`, `makeTxAdapter` | Run transaction with `set_config('twiggy.owner', ...)`, optional `pg_advisory_xact_lock(owner, 2)` and up to 3 retries on `P2034`/`40001`/`40P01` | Callback result | `service.ts` calls `getOrCreateCart`, `listItems`, `findDishesByIds`, `findRestaurantById`, `upsertItem`, `updateItemQuantity`, `deleteItem`, `deleteAllItems`, `updateCart` | Transaction-local RLS reads/writes on `twiggy.carts` and `twiggy.cart_items` | Rolls back on any error; retries transient conflicts |
+| `scripts/verify-cart.ps1` | Live PowerShell verification of Scenarios A–K against running API using isolated evaluation users | Console PASS/FAIL summary | Operator command invoking HTTP endpoints and PowerShell Jobs for Scenario K | Creates temporary eval users and revokes all tokens in `finally` | Throws sanitized stage failure on mismatch |
+| `scripts/verify-runtime.mjs` | Extended restricted-role and RLS verification for `carts` and `cart_items` plus pooled reuse | Pass or exit code 1 | `npm.cmd run test:runtime` | Creates synthetic fixture rows inside rolled-back transaction | Fails on any grant/RLS/isolation leak |
+
+### P5A-002 final review · 2026-12-24 · Antigravity
+
+No execution paths changed during finalization. Reviewed transaction boundaries (`twiggy.owner` local scope + `pg_advisory_xact_lock(owner, 2)`), monotonic cart versioning, atomic replacement rollback/merging, concurrent mutation serialization, dietary/allergen guardrails (including unknown-metadata fail-closed behavior), explicit budget persistence (`Math.min`), cross-user isolation, least-privilege grants, stale cross-city handling, checked integer INR math and error sanitization. Confirmed `checkoutEligible` indicates eligibility to proceed to **checkout preview only** — never authorization to place an order (`DEC-046`). See owner-performed manual verification and migration checksum match in [TESTING.md](TESTING.md).

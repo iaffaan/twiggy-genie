@@ -151,3 +151,56 @@ The follow-up run passed all 155 tests across five files, including this regress
 **Hosted checks.** npm.cmd run db:verify passed full field parity for 120 restaurants and 3,000 dishes. A read-only metadata query confirmed one completed, non-rolled-back migration matching the local catalogue permission SQL checksum. npm.cmd run test:runtime passed restricted login, column permissions, city-scoped reads, ownership checks, fixture rollback and pooled reuse. No migration, seed or catalogue write was executed for this checkpoint. The [authentication review](FLOW.md) distinguishes live evaluation coverage from registered route mocks (K20).
 
 **Full suite.** npm.cmd run verify passed type checking, lint, formatting, documentation validation, all 155 tests across five files and production builds.
+
+## Phase 5A verification · 2026-12-24 · Antigravity
+
+### Automated checks
+
+- `npm.cmd run typecheck` passed across `@twiggy/shared`, `@twiggy/database` (Prisma 7.10.1 generated client), `@twiggy/commerce`, root TypeScript (`apps/server` + `tests`) and `@twiggy/web`.
+- `npm.cmd run lint` (`eslint . --max-warnings 0`) and `npm.cmd run format:check` passed.
+- `npm.cmd run test` passed **181 tests across 6 files** (all 155 pre-existing regressions plus 26 new cart tests in `tests/cart.test.ts` covering basic operations, duplicate names `D0003`/`D0004`, quantities/overflow/10-serving order, atomic full/partial/merge/self replacement, all four diets, all seven allergens + aliases + unknown metadata, closed `R013`, cross-city RLS hiding and safe removal, delivery fee once, max-prep ETA, default vs explicit budget, ₹2,000 vs ₹2,001 boundary, optimistic versioning, simultaneous adds and restaurant race, auth/forged-field rejections and two-user isolation).
+- `npm.cmd run build` succeeded for all five workspaces including Next.js production build.
+- `npm.cmd run docs:check` passed (`21 documents, 45 decisions checked`).
+
+### Hosted Supabase checks
+
+- `npm.cmd run db:validate`, `npm.cmd run db:migrate:deploy` and `npm.cmd run db:migrate:status` succeeded. Only additive migration `20261224000200_carts` was applied.
+- `npm.cmd run test:runtime` passed with restricted `twiggy_runtime` role assertions, RLS enabled on all 6 tables (`users`, `user_profiles`, `addresses`, `evaluation_tokens`, `carts`, `cart_items`), denied `DELETE`/immutable column `UPDATE` on `carts`, denied cross-owner `SELECT`/`INSERT`/`UPDATE`/`DELETE` on `carts` and `cart_items`, rollback cleanup and clean pooled PID reuse.
+- `npm.cmd run db:verify` matched all 120 restaurants and 3,000 dishes (31,320 fields unchanged).
+
+### Live API integration checks (`localhost:46150`)
+
+Ran against the compiled production server `apps/server/dist/index.js` using isolated temporary evaluation users (all revoked on completion; temporary process stopped):
+
+- `scripts/verify-cart.ps1 -Port 46150`: **Scenarios A–K all passed**:
+  - A: `D0618` added at ₹272 (`v1`), set exact qty 2 (`subtotal=544`, `exceedsDefaultBudget=true`, `v2`).
+  - B: `D1815` (`R073`) rejected with `409 CART_RESTAURANT_CONFLICT`; cart preserved (`D0618`, `v2`).
+  - C: `D0010` rejected with `422 ALLERGEN_CONFLICT` (peanut).
+  - D: `D0002` rejected with `422 DIET_RESTRICTED` (veg vs nonveg).
+  - E: `R013`/`D0305` rejected with `422 RESTAURANT_CLOSED`.
+  - F: Cross-user isolation verified (`404` on foreign delete, distinct empty cart).
+  - G: `D0003` and `D0004` preserved as distinct lines (`subtotal=629`).
+  - H: Atomic partial replacement `D0618` → `D0602` incremented version once to `3`.
+  - I: Stale `expectedVersion=2` rejected with `409 CART_VERSION_CONFLICT`; version stayed `3`.
+  - J: Adding `dairy` allergy to temporary profile flagged `D0618` ineligible (`checkoutEligible=false`), blocked quantity increase (`422`), allowed safe removal.
+  - K: 3 simultaneous adds yielded exact `qty=3, v3`; simultaneous `D0618`/`D1815` restaurant race returned `200,409` with 1 winner.
+- `scripts/verify-commerce.ps1 -Port 46150`: **PASS** across all 7 profiles (6 cities, 8 hostile rows, closed `R013`); all 7 temporary tokens revoked.
+- Note: An initial run of `scripts/verify-cart.ps1` failed Scenario B response-body parsing because Windows PowerShell 5.1 consumed the error stream; updated `Invoke-Cart` to read `$_.ErrorDetails.Message` first, after which all Scenarios A–K passed.
+- Live registered browser/cookie cart flows remain untested (mocked in unit/HTTP tests only; tracked in K22). No durable `Idempotency-Key` table yet (tracked in K21).
+
+### Owner-performed manual PowerShell verification (2026-12-24)
+
+The project owner independently executed live manual PowerShell checks using an evaluation profile of `diet: veg`, `allergens: ["peanut"]`, `city: Bengaluru`, `budget: 500`. These results are recorded separately from the 181 automated tests and the agent-executed `scripts/verify-cart.ps1` run:
+
+1. Added `D0618` — quantity `1`, total `INR 272`, version `1`.
+2. Updated `D0618` quantity to `2` — total `INR 544`, version `2`, `exceedsDefaultBudget: true`.
+3. Updated `D0618` quantity to `8` — total `INR 2176`, version `3`, `requiresHighValueApproval: true`, `exceedsDefaultBudget: true`.
+4. Attempted to add `D1815` from another restaurant — rejected with `CART_RESTAURANT_CONFLICT`.
+5. Retrieved the cart after rejection — quantity remained `8`, total remained `INR 2176`, version remained `3`.
+6. Cleared the cart — total `INR 0`, version `4`, `checkoutEligible: false`.
+7. Attempted `D0010` (peanut) — rejected with `ALLERGEN_CONFLICT`.
+8. Attempted `D0002` (nonveg on vegetarian profile) — rejected with `DIET_RESTRICTED`.
+
+### P5A-002 migration checksum and final review · 2026-12-24
+
+Read-only check against `twiggy._prisma_migrations` confirmed all four migrations (`20261223000100_catalogue`, `20261223000200_identity`, `20261224000100_catalogue_reads`, `20261224000200_carts`) are finished and not rolled back. The hosted checksum for `20261224000200_carts` matched the local SHA-256 `94f3c82ea141c0ec5061898253dd6b075b4a9d94271f9e37b9e9105229e3fe5b`. No migrations or seeds were repeated. Remaining open limitations: K17 (live token expiration), K20 (live registered-user commerce), K21 (durable idempotency), K22 (registered cookie cart mutations).

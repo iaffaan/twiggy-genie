@@ -2,13 +2,47 @@
 
 ## Current checkpoint
 
-P4-002 / 2026-12-24 / Codex / Verified Phase 4 Git checkpoint on main, parent 55fb3c1. Recover the commit with git log and compare HEAD with origin/main. See [commerce](COMMERCE.md), [verification](TESTING.md) and [authentication review](FLOW.md).
+P5A-002 / 2026-12-24 / Antigravity / Verified Phase 5A Git checkpoint on `main`, parent commit `8ebbef6` (`P4-002`). Commit message: `feat: implement persistent cart management, transactional mutations and deterministic safety guardrails`. Recover HEAD with `git log -5 --oneline` and compare with `origin/main`. See [CART.md](CART.md), [FLOW.md](FLOW.md), `DEC-038` through `DEC-046` and [TESTING.md](TESTING.md).
 
 ## Evidence and failed approaches
 
-npm.cmd run verify passed 155 tests and production builds. The independent Bengaluru regression ran with both source files present and matched the owner's four live results. npm.cmd run db:verify and npm.cmd run test:runtime passed. The hosted catalogue SELECT migration checksum matches the reviewed SQL. No migration or seed repeated. Live registered commerce and natural token expiry remain unverified (K20 and K17). Keep local data, environment files and generated outputs excluded.
+- **Owner-performed manual verification (2026-12-24):** Bengaluru veg peanut-allergic evaluation profile (default budget INR 500) verified `D0618` qty 1 (₹272, v1), qty 2 (₹544, v2, `exceedsDefaultBudget: true`), qty 8 (₹2,176, v3, `requiresHighValueApproval: true`), cross-restaurant `D1815` rejected (`CART_RESTAURANT_CONFLICT`) with cart unchanged, clear cart (₹0, v4, `checkoutEligible: false`), `D0010` rejected (`ALLERGEN_CONFLICT`) and `D0002` rejected (`DIET_RESTRICTED`).
+- **Final automated and hosted checks:** `npm.cmd run verify` passed (181 tests across 6 files, 21 docs, 46 decisions, strict typecheck, lint with 0 warnings, format:check, production builds). `npm.cmd run db:migrate:status`, `npm.cmd run db:verify` (120 restaurants, 3,000 dishes unchanged) and `npm.cmd run test:runtime` (RLS on 6 tables, least-privilege grants, cross-owner denials, clean pooled reuse) all passed.
+- **Migration checksum:** Hosted `20261224000200_carts` is finished, not rolled back, and matches local SHA-256 `94f3c82ea141c0ec5061898253dd6b075b4a9d94271f9e37b9e9105229e3fe5b`. No migration or seed repeated.
+- **Earlier live integration evidence (P5A-001):** `scripts/verify-cart.ps1 -Port 46150` passed Scenarios A–K (including concurrent adds `qty=3, v3` and restaurant race `200,409`); `scripts/verify-commerce.ps1 -Port 46150` passed all 7 profiles. All temporary tokens revoked.
+- **Contract boundary:** `checkoutEligible` indicates eligibility to proceed to **checkout preview only** — never order placement authorization (`DEC-046`).
+- **Open limitations:** `K17` (live token expiration), `K20` (live registered-user commerce), `K21` (durable `Idempotency-Key` storage deferred to Phase 5B), `K22` (registered cookie cart mutations mocked only).
 
 ## Next authorized work
+
+Stop at `P5A-002`. Await explicit authorization before starting **Phase 5B — Order preview and transactional checkout**. Phase 5B must preserve: expiring confirmation IDs, single-use confirmations, cart-version binding, profile and address revalidation, mandatory additional approval strictly above INR 2,000, durable idempotency handling (`K21`), transactional order placement, duplicate-order prevention and independent server-side authorization. Do not implement Phase 5B or Phase 5C yet.
+
+## Historical P5A-001
+
+P5A-001 / 2026-12-24 / Antigravity / Phase 5A verified locally and against hosted Supabase PostgreSQL on `main`, parent commit `8ebbef6` (`P4-002`). Changes were uncommitted and unstaged. See [CART.md](CART.md), [FLOW.md](FLOW.md), DEC-038 through DEC-045 and [TESTING.md](TESTING.md).
+
+### Evidence and failed approaches
+
+- Deployed only additive migration `20261224000200_carts` (`carts` and `cart_items` tables, constraints, least-privilege `twiggy_runtime` grants and owner-scoped RLS). `db:validate`, `db:migrate:deploy` and `db:migrate:status` passed. No catalogue seed repeated and no existing rows modified.
+- `npm.cmd run test:runtime` passed with `carts`/`cart_items` RLS, immutable column checks, cross-owner `SELECT`/`INSERT`/`UPDATE`/`DELETE` denials, rollback and clean pooled reuse. `npm.cmd run db:verify` matched all 120 restaurants and 3,000 dishes.
+- `npm.cmd run docs:check` (21 docs, 45 decisions), `npm.cmd run typecheck`, `npm.cmd run lint`, `npm.cmd run format:check`, `npm.cmd run test` (**181 passed across 6 files**, 155 regressions + 26 cart tests) and `npm.cmd run build` all passed.
+- `scripts/verify-cart.ps1 -Port 46150` passed **all Scenarios A–K** live (including concurrent adds `qty=3, v3` and restaurant race `200,409`). `scripts/verify-commerce.ps1 -Port 46150` passed all 7 profiles. All temporary evaluation tokens revoked; test API stopped.
+- Initial `typecheck` caught missing `export type Preference` in `packages/shared/src/identity.ts` (fixed). Initial `scripts/verify-cart.ps1` failed parsing the 409 JSON body in PowerShell 5.1 (fixed by reading `$_.ErrorDetails.Message`).
+- Remaining limitations: K21 (durable `Idempotency-Key` table deferred to Phase 5B), K22 (live cart checks used evaluation bearers; registered cookie cart mutations covered with mocks only), plus pre-existing K17/K20.
+
+### Next authorized work
+
+Stop at `P5A-001`. Do **not** commit, push or start Phase 5B without explicit authorization. Next planned milestone: **Phase 5B — Order preview, confirmation records, transactional checkout and durable idempotency keys**, binding previews to `(user_id, cart.id, cart.version, total, expiry)`.
+
+## Historical P4-002
+
+P4-002 / 2026-12-24 / Codex / Verified Phase 4 Git checkpoint on main, parent 55fb3c1. Recover the commit with git log and compare HEAD with origin/main. See [commerce](COMMERCE.md), [verification](TESTING.md) and [authentication review](FLOW.md).
+
+### Evidence and failed approaches
+
+npm.cmd run verify passed 155 tests and production builds. The independent Bengaluru regression ran with both source files present and matched the owner's four live results. npm.cmd run db:verify and npm.cmd run test:runtime passed. The hosted catalogue SELECT migration checksum matches the reviewed SQL. No migration or seed repeated. Live registered commerce and natural token expiry remain unverified (K20 and K17). Keep local data, environment files and generated outputs excluded.
+
+### Next authorized work
 
 Stop at P4-002. Await authorization before Phase 5.
 

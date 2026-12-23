@@ -111,3 +111,9 @@ The runtime can use the schema and identity enums, read and insert policy-scoped
 ## Phase 4 catalogue access
 
 Migration 20261224000100_catalogue_reads adds two column-level grants and two SELECT policies. No models, indexes, data or credentials changed. The runtime can read required fields except descriptions and price bands on visible restaurants, and the specified dish fields for those restaurants. Missing owner context returns no rows. See [commerce](COMMERCE.md) and [verification](TESTING.md).
+
+## Phase 5A cart tables and RLS
+
+Additive migration 20261224000200_carts creates `carts` and `cart_items` inside `twiggy` with `ON DELETE RESTRICT ON UPDATE RESTRICT` foreign keys to `users`, `restaurants`, `carts` and `dishes`. Constraints enforce `UNIQUE (user_id)` on `carts`, `UNIQUE (cart_id, dish_id)` on `cart_items`, `version >= 0`, `explicit_budget BETWEEN 1 AND 1000000` (when non-null), and `quantity BETWEEN 1 AND 50`.
+
+Least-privilege grants revoke all public and API-role access, grant `twiggy_runtime` `SELECT, INSERT` and scoped column `UPDATE` on `carts` (no `DELETE`, immutable `id`, `user_id`, `created_at`), and `SELECT, INSERT, DELETE` plus `(quantity, updated_at)` `UPDATE` on `cart_items`. RLS policies scope both tables strictly to `current_setting('twiggy.owner', true)`, and `packages/database/src/client.ts` `checkRole` verifies RLS on all six application tables (`users`, `user_profiles`, `addresses`, `evaluation_tokens`, `carts`, `cart_items`). See [cart architecture](CART.md).

@@ -1,6 +1,7 @@
 import { z } from "zod";
 export const cities = ["Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Chennai", "Pune"] as const;
 export const preferences = ["veg", "jain", "eggetarian", "nonveg"] as const;
+export type Preference = (typeof preferences)[number];
 export const allergens = [
   "dairy",
   "gluten",

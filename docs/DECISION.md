@@ -741,3 +741,183 @@ Append every meaningful technology, library choice or installation, algorithm, a
 - Affected files — scripts/verify-commerce.ps1, scripts/verify-runtime.mjs, tests/commerce.test.ts
 - Verification method — Run both scripts separately from offline tests.
 - Related decisions — DEC-030, DEC-032
+
+## DEC-038 · Persistent single-restaurant cart model
+
+- Decision ID — DEC-038
+- Date — 2026-12-24
+- Agent — Antigravity
+- Development phase — 5A
+- Status — Accepted
+- Problem — Store active user carts safely while preventing mixed-restaurant checkout ambiguity.
+- Context — Each order targets one restaurant and evaluates one combined delivery fee and ETA. Multiple dishes can share identical display names inside a menu.
+- Selected approach — Add `carts` and `cart_items` inside `twiggy` with `UNIQUE (user_id)` on `carts`, `UNIQUE (cart_id, dish_id)` on `cart_items`, nullable `restaurant_id` cleared when empty, and `ON DELETE RESTRICT ON UPDATE RESTRICT` foreign keys to original catalogue IDs.
+- Alternatives considered — Multi-restaurant carts, ephemeral in-memory carts, JSON blob columns or merging items by dish name.
+- Why this approach was selected — Relational uniqueness and foreign keys enforce invariants directly, preserve distinct IDs for same-name dishes and keep cart state persistent across restarts and transports.
+- Why other approaches were rejected — Multi-restaurant carts complicate fees, ETAs and checkout failure handling; memory loses carts on restart; JSON blobs lose foreign-key integrity; name merges lose distinct records.
+- Advantages — Strong relational invariants and simple Phase 5B preview binding.
+- Disadvantages — Users must explicitly clear the cart before switching restaurants.
+- Trade-offs — Return HTTP `409 CART_RESTAURANT_CONFLICT` with safe restaurant metadata instead of silently discarding items.
+- Affected files — packages/database/prisma/schema.prisma, packages/database/prisma/migrations/20261224000200_carts/migration.sql, docs/CART.md
+- Verification method — Unit tests, Scenario B/G in scripts/verify-cart.ps1 and live RLS checks.
+- Related decisions — DEC-017, DEC-031, DEC-036
+
+## DEC-039 · Per-dish quantity limit and integer pricing
+
+- Decision ID — DEC-039
+- Date — 2026-12-24
+- Agent — Antigravity
+- Development phase — 5A
+- Status — Accepted
+- Problem — Support multi-serving orders (including the ten-serving intent) without permitting overflow, fractional quantities or forged prices.
+- Context — Catalogue unit prices are non-negative integer rupees. Client payloads must not control prices, totals or approvals.
+- Selected approach — Enforce `MAX_CART_ITEM_QUANTITY = 50` in both Zod and PostgreSQL `CHECK (quantity BETWEEN 1 AND 50)`. Never store dish prices on `cart_items`; recompute subtotals, single delivery fee and totals server-side using checked integer math from `policy.ts`.
+- Alternatives considered — Unlimited quantities, storing cached prices on cart items or using floating-point currency.
+- Why this approach was selected — Fifty servings covers ten-serving and group orders with ample headroom while capping abuse and overflow. Authoritative catalogue lookups guarantee current prices.
+- Why other approaches were rejected — Cached cart prices drift from catalogue updates; floats invite rounding bugs; unbounded counts risk integer overflow.
+- Advantages — Zero stale price drift and deterministic whole-INR arithmetic.
+- Disadvantages — Very large catering orders above 50 of a single dish require separate support.
+- Trade-offs — Strict integer rupees remain consistent with Phase 4 until fractional fees are introduced.
+- Affected files — packages/shared/src/cart.ts, packages/commerce/src/cart/validation.ts, packages/commerce/src/cart/pricing.ts, migration.sql
+- Verification method — Quantity boundary, overflow, forged-price rejection and single-delivery-fee unit tests.
+- Related decisions — DEC-017, DEC-036
+
+## DEC-040 · Separate cart safety validation from search preferences
+
+- Decision ID — DEC-040
+- Date — 2026-12-24
+- Agent — Antigravity
+- Development phase — 5A
+- Status — Accepted
+- Problem — Phase 4 search treats the profile budget as a hard item filter, whereas cart management needs soft default-budget warnings, hard explicit order budgets and persistent session narrowing.
+- Context — Group orders legitimately exceed a user's default single-meal budget (e.g., Scenario A: 2 × ₹272 = ₹544 > ₹500). Extra session restrictions must persist without mutating permanent profiles.
+- Selected approach — Reuse `compatible()`, `distance()`, `estimate()`, `price()` and allergen alias normalization inside `packages/commerce/src/cart/`. Persist `explicit_budget`, `extra_allergens` and `extra_diet` on `carts`. Exceeding `profile.budget` emits a warning and flag; exceeding `explicit_budget` rejects with HTTP `422 EXPLICIT_BUDGET_EXCEEDED`. Trigger `requiresHighValueApproval` strictly above INR 2,000.
+- Alternatives considered — Reusing search `eligibility()` unchanged, mutating `user_profiles` on cart requests or dropping extra restrictions on clear.
+- Why this approach was selected — Separates hard safety constraints from soft spending preferences while keeping session-level safety narrowing durable across turns and clearing.
+- Why other approaches were rejected — Unchanged search `eligibility()` would block legitimate 2-serving orders; mutating `user_profiles` silently alters user preferences; dropping restrictions weakens safety.
+- Advantages — Exact reuse of core policy primitives with clean cart semantics.
+- Disadvantages — Cart rows carry three additional nullable/defaulted restriction columns.
+- Trade-offs — Session-level explicit budgets cannot be silently raised; clearing items retains active safety restrictions.
+- Affected files — packages/commerce/src/cart/validation.ts, packages/commerce/src/cart/pricing.ts, packages/commerce/src/cart/service.ts
+- Verification method — Tests for default budget warning, explicit budget rejection, ₹2,000 vs ₹2,001 boundary, all diets/allergens and Scenario A/C/D/E.
+- Related decisions — DEC-034, DEC-035, DEC-036
+
+## DEC-041 · Concurrent preparation ETA assumption
+
+- Decision ID — DEC-041
+- Date — 2026-12-24
+- Agent — Antigravity
+- Development phase — 5A
+- Status — Accepted
+- Problem — Estimate delivery time for a multi-item single-restaurant cart without road routing.
+- Context — Each dish has `prep_minutes`; travel time depends only on restaurant-to-delivery distance.
+- Selected approach — Reuse `estimate(distanceKm, maxPrepMinutes, speedKmh)` where `maxPrepMinutes` is the maximum preparation time across all cart items, adding distance-based travel time once. Empty carts return `etaMinutes: null`.
+- Alternatives considered — Summing preparation times across dishes or multiplying travel time per item.
+- Why this approach was selected — One kitchen prepares dishes in parallel and one courier delivers the whole cart once.
+- Why other approaches were rejected — Multiplying travel time is physically incorrect; summing prep times overestimates parallel kitchen orders.
+- Advantages — Reuses Phase 4 formula identically and remains deterministic.
+- Disadvantages — Does not model extreme batch congestion for large orders.
+- Trade-offs — Clearly documented simulation matching DEC-035.
+- Affected files — packages/commerce/src/cart/pricing.ts
+- Verification method — Multi-item ETA test confirming `max(prep) + travel` with two distinct prep times.
+- Related decisions — DEC-035
+
+## DEC-042 · Cart versioning, advisory locking and deferred idempotency table
+
+- Decision ID — DEC-042
+- Date — 2026-12-24
+- Agent — Antigravity
+- Development phase — 5A
+- Status — Accepted
+- Problem — Prevent lost updates, duplicate carts, race conditions on restaurant assignment and stale overwrites while keeping the Phase 5A schema to two tables (`carts`, `cart_items`).
+- Context — Supabase pooling and multi-instance deployments prohibit relying on process-local locks.
+- Selected approach — Start new carts at `version = 0` and increment by 1 on every material mutation (never on reads, failed mutations, no-ops or repeated empty clears). Serialize per-owner mutations inside PostgreSQL transactions using `pg_advisory_xact_lock(hashtextextended(owner, 2))` (distinct from auth 0 and profile 1), unique constraints and up to 3 retries on `P2034`/`40001`/`40P01`. Support optional `expectedVersion` returning HTTP `409 CART_VERSION_CONFLICT`. Defer durable `Idempotency-Key` storage to Phase 5B.
+- Alternatives considered — Process-local mutexes, optimistic locking alone without creation lock, or adding a third `cart_idempotency_keys` table in Phase 5A.
+- Why this approach was selected — PostgreSQL advisory transaction locks prevent duplicate first-cart creation races across pooled connections and processes, while keeping Phase 5A strictly to the two authorized tables.
+- Why other approaches were rejected — Process-local locks fail horizontally; pure optimistic retries fail when the cart row does not yet exist; adding an extra table exceeds Phase 5A's two-table scope.
+- Advantages — Exact serialization per user without blocking other users, and clean Phase 5B binding to `(cart.id, cart.version)`.
+- Disadvantages — Retrying `POST /api/cart/items` without `expectedVersion` after a lost network response could increment twice until Phase 5B adds durable idempotency keys.
+- Trade-offs — `expectedVersion` covers stale-write safety now; full HTTP `Idempotency-Key` replay lands with Phase 5B checkout records.
+- Affected files — packages/commerce/src/cart/repository.ts, packages/commerce/src/cart/service.ts, apps/server/src/cart.ts
+- Verification method — Simultaneous adds, simultaneous conflicting restaurant race and stale-version tests in both Vitest and scripts/verify-cart.ps1 Scenario K.
+- Related decisions — DEC-028, DEC-030
+
+## DEC-043 · Cart RLS, least-privilege grants and stale cross-city handling
+
+- Decision ID — DEC-043
+- Date — 2026-12-24
+- Agent — Antigravity
+- Development phase — 5A
+- Status — Accepted
+- Problem — Isolate cart reads and mutations per owner while preserving existing city-scoped catalogue RLS and allowing users to clean up carts after profile city changes.
+- Context — Changing a user's city hides their previous city's restaurants and dishes under `local_restaurants` / `local_dishes`. Joining `cart_items` to `dishes` via an inner join would break `GET /api/cart` and block item removal.
+- Selected approach — Grant `twiggy_runtime` least-privilege column updates on `carts` (no `DELETE`, immutable `id`, `user_id`, `created_at`) and full item operations on `cart_items` (immutable `id`, `cart_id`, `dish_id`, `created_at`). Scope all policies to `twiggy.owner`. Read `carts`/`cart_items` separately from `restaurants`/`dishes`, flagging RLS-hidden items as `ITEM_UNAVAILABLE` (`eligible: false`, `checkoutEligible: false`) while keeping `DELETE` and clear functional. Extend `checkRole` in `client.ts` to verify RLS on all 6 tables.
+- Alternatives considered — Bypassing catalogue RLS for cart joins, granting `DELETE` on `carts` or silently deleting stale items.
+- Why this approach was selected — Preserves zero-trust RLS isolation without losing user visibility or crashing on city changes.
+- Why other approaches were rejected — Bypassing RLS weakens database guarantees; deleting carts breaks monotonic versioning; silent deletion surprises users and hides safety changes.
+- Advantages — Safe recovery from any profile or catalogue change.
+- Disadvantages — One extra query per hydration instead of a single inner join.
+- Trade-offs — Explicit `ITEM_UNAVAILABLE` markers keep UI and future MCP tools transparent.
+- Affected files — migration.sql, packages/database/src/client.ts, packages/commerce/src/cart/repository.ts, packages/commerce/src/cart/pricing.ts, scripts/verify-runtime.mjs
+- Verification method — Extended scripts/verify-runtime.mjs checks grants, cross-owner SELECT/INSERT/UPDATE/DELETE denials and clean pooled reuse; unit test simulates city-scoped RLS hiding.
+- Related decisions — DEC-028, DEC-032
+
+## DEC-044 · Atomic replacement semantics and error contract
+
+- Decision ID — DEC-044
+- Date — 2026-12-24
+- Agent — Antigravity
+- Development phase — 5A
+- Status — Accepted
+- Problem — Future conversational flows ("swap the paneer for something less spicy") need safe partial or full item replacement without risking a lost item if validation fails.
+- Context — Separate remove-then-add HTTP calls leave the cart mutated if the replacement fails.
+- Selected approach — Implement `POST /api/cart/items/:dishId/replace` inside a single locked transaction. Default `quantity` to existing servings; reject `quantity > existing`; merge into an existing replacement line if present; reject cross-restaurant replacement with `409 CART_RESTAURANT_CONFLICT`; treat replacing a dish with itself as a validated no-op unless active restrictions tightened; increment `version` exactly once on success. Add optional `details` field to `apiErrorSchema` for structured conflict metadata.
+- Alternatives considered — Client-side delete+add orchestration or auto-switching restaurants on full replacement.
+- Why this approach was selected — Guarantees all-or-nothing atomicity and predictable versioning.
+- Why other approaches were rejected — Two-step calls corrupt carts on failure; auto-switching violates single-restaurant confirmation expectations.
+- Advantages — Direct mapping for future replacement tools.
+- Disadvantages — Slightly richer service logic for merge + partial cases.
+- Trade-offs — Cross-restaurant swaps require an explicit clear and re-add.
+- Affected files — packages/commerce/src/cart/service.ts, packages/shared/src/index.ts, apps/server/src/cart.ts
+- Verification method — Full, partial, merge, self-replacement, ineligible, missing and cross-restaurant tests in Vitest and Scenario H in scripts/verify-cart.ps1.
+- Related decisions — DEC-038, DEC-042
+
+## DEC-045 · No new third-party dependencies for Phase 5A
+
+- Decision ID — DEC-045
+- Date — 2026-12-24
+- Agent — Antigravity
+- Development phase — 5A
+- Status — Accepted
+- Problem — Implement persistent cart APIs and safety validation with minimal surface area.
+- Context — Existing workspace already provides Zod 4.6.7, Prisma 7.10.1, Express 5.3.0, Vitest 5.1.2 and Supertest 7.3.2.
+- Selected approach — Add zero new npm dependencies. Enable `DELETE` in Express CORS `methods` alongside existing `GET`, `PATCH`, `POST`.
+- Alternatives considered — Installing external state-machine, lock or currency libraries.
+- Why this approach was selected — Existing checked integer helpers, PostgreSQL transactions and strict Zod schemas cover every Phase 5A requirement natively.
+- Why other approaches were rejected — Extra dependencies add supply-chain and maintenance overhead without benefit.
+- Advantages — Zero lockfile churn and zero new vulnerability exposure.
+- Disadvantages — None identified for Phase 5A.
+- Trade-offs — Revisit minor-unit money libraries only if fractional taxes or fees are introduced.
+- Affected files — apps/server/src/app.ts, packages/commerce/src/cart/
+- Verification method — Existing `npm.cmd run verify` and clean workspace builds.
+- Related decisions — DEC-009, DEC-031
+
+## DEC-046 · Scope of checkoutEligible flag
+
+- Decision ID — DEC-046
+- Date — 2026-12-24
+- Agent — Antigravity
+- Development phase — 5A
+- Status — Accepted
+- Problem — Prevent downstream UI, MCP tools or AI agents from misinterpreting `checkoutEligible: true` as permission to place an order.
+- Context — Phase 5A validates cart readiness only; order previews, expiring single-use confirmations, durable idempotency and high-value approval evidence belong to Phase 5B.
+- Selected approach — Define `checkoutEligible` strictly as eligibility to proceed to checkout preview (non-empty, complete profile, open city-matched restaurant, all items eligible and within explicit order budget). Never use it as order-placement authorization.
+- Alternatives considered — Omitting the flag or overloading it to imply pre-approval.
+- Why this approach was selected — Clearly communicates cart readiness to UI and future preview tools while preserving a hard server-side authorization boundary in Phase 5B.
+- Why other approaches were rejected — Overloading readiness with approval would violate M3/M5 confirmation requirements and enable unauthorized purchases.
+- Advantages — Unambiguous contract between Phase 5A and Phase 5B.
+- Disadvantages — Callers must still invoke preview and collect explicit consent before placement.
+- Trade-offs — Explicit multi-step checkout protects users from unintended or injected orders.
+- Affected files — docs/CART.md, docs/FLOW.md, docs/HANDOFF.md, packages/commerce/src/cart/pricing.ts
+- Verification method — Code review and contract documentation check; enforce in Phase 5B placement tests.
+- Related decisions — DEC-005, DEC-040

@@ -35,7 +35,13 @@ async function verifyRuntime() {
  AND NOT has_table_privilege('twiggy._prisma_migrations','SELECT')
  AND NOT has_column_privilege('twiggy.user_profiles','userId','UPDATE')
  AND NOT has_column_privilege('twiggy.evaluation_tokens','digest','UPDATE')
- AND (SELECT count(*) FROM pg_class WHERE relnamespace='twiggy'::regnamespace AND relname IN ('users','addresses','user_profiles','evaluation_tokens') AND relrowsecurity AND NOT has_table_privilege('anon',oid,'SELECT,INSERT,UPDATE,DELETE') AND NOT has_table_privilege('authenticated',oid,'SELECT,INSERT,UPDATE,DELETE'))=4 AS safe, pg_backend_pid() AS pid
+ AND NOT has_table_privilege('twiggy.carts','DELETE,TRUNCATE')
+ AND NOT has_column_privilege('twiggy.carts','id','UPDATE')
+ AND NOT has_column_privilege('twiggy.carts','user_id','UPDATE')
+ AND NOT has_column_privilege('twiggy.cart_items','id','UPDATE')
+ AND NOT has_column_privilege('twiggy.cart_items','cart_id','UPDATE')
+ AND NOT has_column_privilege('twiggy.cart_items','dish_id','UPDATE')
+ AND (SELECT count(*) FROM pg_class WHERE relnamespace='twiggy'::regnamespace AND relname IN ('users','addresses','user_profiles','evaluation_tokens','carts','cart_items') AND relrowsecurity AND NOT has_table_privilege('anon',oid,'SELECT,INSERT,UPDATE,DELETE') AND NOT has_table_privilege('authenticated',oid,'SELECT,INSERT,UPDATE,DELETE'))=6 AS safe, pg_backend_pid() AS pid
  FROM pg_roles r WHERE rolname=current_user`);
     check(role?.safe);
     const context = (owner, sub, digest) =>
@@ -66,8 +72,22 @@ async function verifyRuntime() {
         (await client.query("SELECT id FROM twiggy.restaurants WHERE city<>'Pune'")).rowCount === 0,
       );
       check((await client.query("SELECT id FROM twiggy.dishes")).rowCount === 500);
+      const cartA = randomUUID();
+      const cartB = randomUUID();
+      const itemA = randomUUID();
+      const itemB = randomUUID();
+      await client.query(
+        `INSERT INTO twiggy.carts(id,user_id,restaurant_id,version,updated_at) VALUES ($1,$2,'R013',1,now())`,
+        [cartA, a],
+      );
+      await client.query(
+        `INSERT INTO twiggy.cart_items(id,cart_id,dish_id,quantity,updated_at) VALUES ($1,$2,'D0305',2,now())`,
+        [itemA, cartA],
+      );
       await context(b, "", hash);
       check((await client.query("SELECT id FROM twiggy.dishes")).rowCount === 0);
+      check((await client.query("SELECT id FROM twiggy.carts")).rowCount === 0);
+      check((await client.query("SELECT id FROM twiggy.cart_items")).rowCount === 0);
       await client.query(
         `INSERT INTO twiggy.users(id,kind,"expiresAt","updatedAt") VALUES ($1,'evaluation',now()+interval '1 hour',now())`,
         [b],
@@ -82,6 +102,39 @@ async function verifyRuntime() {
       );
       check((await client.query("SELECT FROM twiggy.evaluation_tokens")).rowCount === 1);
       check((await client.query("SELECT FROM twiggy.addresses")).rowCount === 0);
+      check((await client.query("SELECT FROM twiggy.carts WHERE user_id=$1", [a])).rowCount === 0);
+      check(
+        (await client.query("SELECT FROM twiggy.cart_items WHERE cart_id=$1", [cartA])).rowCount ===
+          0,
+      );
+      check(
+        (await client.query("UPDATE twiggy.carts SET version=99 WHERE id=$1", [cartA])).rowCount ===
+          0,
+      );
+      check(
+        (await client.query("UPDATE twiggy.cart_items SET quantity=9 WHERE id=$1", [itemA]))
+          .rowCount === 0,
+      );
+      check(
+        (await client.query("DELETE FROM twiggy.cart_items WHERE id=$1", [itemA])).rowCount === 0,
+      );
+      await client.query(
+        `INSERT INTO twiggy.carts(id,user_id,restaurant_id,version,updated_at) VALUES ($1,$2,NULL,0,now())`,
+        [cartB, b],
+      );
+      let crossInsertRejected = false;
+      try {
+        await client.query("SAVEPOINT cross_cart_item");
+        await client.query(
+          `INSERT INTO twiggy.cart_items(id,cart_id,dish_id,quantity,updated_at) VALUES ($1,$2,'D0305',1,now())`,
+          [itemB, cartA],
+        );
+        await client.query("RELEASE SAVEPOINT cross_cart_item");
+      } catch {
+        crossInsertRejected = true;
+        await client.query("ROLLBACK TO SAVEPOINT cross_cart_item");
+      }
+      check(crossInsertRejected);
       check(
         (
           await client.query('UPDATE twiggy.addresses SET label=$1 WHERE "userId"=$2', [
@@ -95,6 +148,25 @@ async function verifyRuntime() {
           .rowCount === 0,
       );
       await context(a, subject, "");
+      check((await client.query("SELECT FROM twiggy.carts WHERE id=$1", [cartB])).rowCount === 0);
+      check((await client.query("SELECT FROM twiggy.carts WHERE id=$1", [cartA])).rowCount === 1);
+      check(
+        (await client.query("SELECT FROM twiggy.cart_items WHERE id=$1", [itemA])).rowCount === 1,
+      );
+      check(
+        (await client.query("UPDATE twiggy.cart_items SET quantity=3 WHERE id=$1", [itemA]))
+          .rowCount === 1,
+      );
+      check(
+        (await client.query("DELETE FROM twiggy.cart_items WHERE id=$1", [itemA])).rowCount === 1,
+      );
+      check(
+        (
+          await client.query("UPDATE twiggy.carts SET restaurant_id=NULL, version=2 WHERE id=$1", [
+            cartA,
+          ])
+        ).rowCount === 1,
+      );
       check((await client.query("SELECT FROM twiggy.evaluation_tokens")).rowCount === 0);
       check((await client.query("SELECT FROM twiggy.users WHERE id=$1", [b])).rowCount === 0);
       check(
@@ -131,7 +203,7 @@ async function verifyRuntime() {
  COALESCE(current_setting('twiggy.owner',true),'')='' AND COALESCE(current_setting('twiggy.subject',true),'')=''
  AND COALESCE(current_setting('twiggy.digest',true),'')='' AND NOT EXISTS(SELECT FROM twiggy.users)
  AND NOT EXISTS(SELECT FROM twiggy.user_profiles) AND NOT EXISTS(SELECT FROM twiggy.evaluation_tokens)
- AND NOT EXISTS(SELECT FROM twiggy.addresses) AND NOT EXISTS(SELECT id FROM twiggy.restaurants) AND NOT EXISTS(SELECT id FROM twiggy.dishes) AS safe`);
+ AND NOT EXISTS(SELECT FROM twiggy.addresses) AND NOT EXISTS(SELECT FROM twiggy.carts) AND NOT EXISTS(SELECT FROM twiggy.cart_items) AND NOT EXISTS(SELECT id FROM twiggy.restaurants) AND NOT EXISTS(SELECT id FROM twiggy.dishes) AS safe`);
     check(clean.safe && clean.pid === role.pid);
     console.log(
       "PASS: restricted login, RLS, two identity kinds, owned writes and clean pooled reuse.",

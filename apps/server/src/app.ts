@@ -1,3 +1,4 @@
+import { cartRoutes } from "./cart.js";
 import { commerceRoutes } from "./commerce.js";
 import { identityRoutes, type Services } from "./auth/routes.js";
 import { ping } from "@twiggy/database";
@@ -29,6 +30,7 @@ export function createApp(
   probe: () => Promise<boolean> = ping,
   services?: Services,
   search?: Parameters<typeof commerceRoutes>[1],
+  cart?: Parameters<typeof cartRoutes>[1],
 ) {
   const app = express();
   app.disable("x-powered-by");
@@ -50,7 +52,7 @@ export function createApp(
   app.use(
     cors({
       origin: [config.WEB_ORIGIN],
-      methods: ["GET", "PATCH", "POST"],
+      methods: ["GET", "PATCH", "POST", "DELETE"],
       credentials: true,
       allowedHeaders: ["Authorization", "Content-Type"],
     }),
@@ -86,6 +88,7 @@ export function createApp(
   });
   app.use("/api", identityRoutes(config, services));
   app.use("/api", commerceRoutes(services, search));
+  app.use("/api", cartRoutes(services, cart));
   app.use((_req, res) => sendError(res, 404, { code: "NOT_FOUND", message: "Route not found" }));
   app.use(handleError);
   return app;

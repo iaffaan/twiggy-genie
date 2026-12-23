@@ -28,6 +28,7 @@ model Restaurant {
   is_open Boolean
   price_band Int
   dishes Dish[]
+  carts  Cart[]
 
   @@index([city, is_open, cuisine])
   @@map("restaurants")
@@ -45,6 +46,7 @@ model Dish {
   price Int
   prep_minutes Int
   rating Float
+  cartItems CartItem[]
 
   @@index([restaurant_id, veg_type, price])
   @@map("dishes")
@@ -73,6 +75,7 @@ model User {
   profile    UserProfile?
   address    Address?
   token      EvaluationToken?
+  cart       Cart?
 
   @@index([expiresAt])
   @@map("users")
@@ -117,4 +120,37 @@ model EvaluationToken {
   revokedAt DateTime? @db.Timestamptz(3)
 
   @@map("evaluation_tokens")
+}
+
+model Cart {
+  id             String      @id @db.Uuid
+  user_id        String      @unique @db.Uuid
+  user           User        @relation(fields: [user_id], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  restaurant_id  String?
+  restaurant     Restaurant? @relation(fields: [restaurant_id], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  version        Int         @default(0)
+  explicit_budget Int?
+  extra_allergens String[]   @default([])
+  extra_diet     Preference?
+  created_at     DateTime    @default(now()) @db.Timestamptz(3)
+  updated_at     DateTime    @updatedAt @db.Timestamptz(3)
+  items          CartItem[]
+
+  @@index([restaurant_id])
+  @@map("carts")
+}
+
+model CartItem {
+  id         String   @id @db.Uuid
+  cart_id    String   @db.Uuid
+  cart       Cart     @relation(fields: [cart_id], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  dish_id    String
+  dish       Dish     @relation(fields: [dish_id], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  quantity   Int
+  created_at DateTime @default(now()) @db.Timestamptz(3)
+  updated_at DateTime @updatedAt @db.Timestamptz(3)
+
+  @@unique([cart_id, dish_id])
+  @@index([dish_id])
+  @@map("cart_items")
 }

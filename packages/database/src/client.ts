@@ -15,7 +15,7 @@ async function checkRole(client: ClientBase) {
  AND NOT has_schema_privilege(oid,'public','CREATE')
  AND NOT EXISTS(SELECT FROM pg_auth_members WHERE member=r.oid)
  AND NOT EXISTS(SELECT FROM pg_class WHERE relowner=r.oid)
- AND (SELECT count(*) FROM pg_class WHERE relnamespace='twiggy'::regnamespace AND relname IN ('users','user_profiles','addresses','evaluation_tokens') AND relrowsecurity)=4
+ AND (SELECT count(*) FROM pg_class WHERE relnamespace='twiggy'::regnamespace AND relname IN ('users','user_profiles','addresses','evaluation_tokens','carts','cart_items') AND relrowsecurity)=6
  AS safe FROM pg_roles r WHERE rolname=current_user`);
   if (!role?.safe) throw new Error("Unsafe runtime role");
 }

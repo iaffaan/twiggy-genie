@@ -61,3 +61,11 @@ Recorded owner live Bengaluru sample verification and added tests/sample-intent.
 ## P4-002 · 2026-12-24 · Git checkpoint
 
 Verified the Phase 4 commerce workspace, contracts, six routes, scoped read migration and sample regression. Recorded authentication coverage limits and separate manual and automated evidence. No further runtime changes or database deployment.
+
+## P5A-001 · 2026-12-24 · Antigravity · Phase 5A verified
+
+Recovered P4-002 (commit `8ebbef6`). Added `carts` and `cart_items` models and deployed additive RLS migration `20261224000200_carts`. Added shared Zod cart contracts, transport-independent `@twiggy/commerce` cart module (`validation.ts`, `pricing.ts`, `repository.ts`, `service.ts`, `index.ts`), Express `/api/cart` routes (`apps/server/src/cart.ts`), `DELETE` CORS support, 26 new unit/HTTP/concurrency tests in `tests/cart.test.ts`, extended `scripts/verify-runtime.mjs`, created `scripts/verify-cart.ps1` and [CART.md](CART.md). No new npm dependencies, no catalogue edits and no order tables.
+
+## P5A-002 · 2026-12-24 · Antigravity · Git checkpoint
+
+Completed final review, verified the hosted `20261224000200_carts` checksum match (`94f3c82ea141c0ec5061898253dd6b075b4a9d94271f9e37b9e9105229e3fe5b`), documented owner-performed manual cart verification separately from automated/agent tests, clarified `checkoutEligible` as preview-only (`DEC-046`) and recorded the Phase 5B boundary requirements. Committed and pushed to `main`. No Phase 5B code, migrations or seeds added.

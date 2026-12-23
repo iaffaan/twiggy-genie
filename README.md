@@ -3,7 +3,7 @@ AI-powered food ordering platform with MCP integration, conversational commerce 
 
 ## India AI Open · Round 2
 
-Phase 0 covers the engineering plan and a reproducible audit of the supplied food catalog. Phase 1 adds a development page and a health API. Phase 2 adds Supabase PostgreSQL ingestion and database health. Phase 3 adds [authentication and profiles](docs/AUTHENTICATION.md). Phase 4 adds [personalized catalogue search](docs/COMMERCE.md). MCP, ordering and AI remain future work.
+Phase 0 covers the engineering plan and a reproducible audit of the supplied food catalog. Phase 1 adds a development page and a health API. Phase 2 adds Supabase PostgreSQL ingestion and database health. Phase 3 adds [authentication and profiles](docs/AUTHENTICATION.md). Phase 4 adds [personalized catalogue search](docs/COMMERCE.md). Phase 5A adds [persistent cart management and deterministic safety](docs/CART.md). Order checkout (5B), lifecycle tracking (5C), MCP and AI remain future work.
 
 ## Local workspace
 
@@ -32,6 +32,12 @@ Run `npm.cmd run test:runtime` separately for the live rollback and pooled isola
 Run `npm.cmd run dev:server` for the API only, or use the combined dev command. The root scripts build @twiggy/commerce after shared and database. Restart after editing package code. With a saved location and preferences, authenticated clients can query /api/restaurants, /api/restaurants/:id, /api/restaurants/:id/menu, /api/dishes, /api/dishes/:id and /api/cuisines. See [search examples](docs/COMMERCE.md).
 
 Run `.\scripts\verify-commerce.ps1` from a second PowerShell window with the API running on port 4000 and local JSON fixtures present. Use -Port for another port. This separate hosted check creates seven temporary profiles and revokes their bearer tokens. Keep output free of credentials.
+
+## Persistent cart API
+
+Authenticated clients can manage their single-restaurant cart via `GET /api/cart`, `POST /api/cart/items`, `PATCH /api/cart/items/:dishId`, `DELETE /api/cart/items/:dishId`, `POST /api/cart/items/:dishId/replace` and `DELETE /api/cart`. See [cart documentation](docs/CART.md) for contracts, safety rules, optimistic versioning and error codes.
+
+Run `.\scripts\verify-cart.ps1` from PowerShell against a running API (default port 4000; override with `-Port`) to execute live Scenarios A–K using isolated temporary evaluation users whose tokens are revoked on completion.
 
 ## Phase 2 catalogue
 
