@@ -1,0 +1,82 @@
+# Twiggy Genie architecture
+
+**Phase 1** adds a Next.js health page, Express API and shared Zod contracts alongside the [offline analyzer](scripts/analyze_dataset.py). Supabase hosted PostgreSQL is confirmed for Phase 2. Prisma is retained. See [DEC-007](docs/DECISION.md) for proposed Supabase Auth verification in Express, separate temporary MCP identities and RLS. No storage or identity integration exists yet. The [brief](docs/REQUIREMENTS.md) owns the contract. The following future capabilities and policies are team proposals.
+
+## Components and trust boundaries
+
+```mermaid
+flowchart LR
+  Browser -->|session and chat| Web[Next.js web and Genie agent]
+  Web <-->|structured requests and responses| Model[Gemini via AI SDK]
+  Web -->|user bearer| MCP[Streamable HTTP /mcp]
+  Client[External MCP client] -->|user bearer| MCP
+  Eval[Evaluation runner] -->|fresh profile| API[Express Commerce API]
+  Eval -->|intent| Web
+  Web -->|profile and order events| API
+  subgraph Backend
+    API --> Core[User-scoped services and policies]
+    MCP --> Core
+    Simulator[Order simulator] --> Core
+    Core --> Store[Prisma]
+  end
+  Store --> DB[(Supabase PostgreSQL)]
+  Seed[Validated JSON seed] --> DB
+```
+
+Use one modular TypeScript workspace with separate web and backend builds. Keep the MCP transport and REST routes in one Express process so both invoke identical commerce rules. Share Zod contracts across boundaries. Keep database access, credentials and the Gemini adapter server-side. The agent can only call the external tool interface for commerce operations. Browser state mirrors authoritative cart responses.
+
+- **Web** — Next.js, Tailwind CSS, shadcn/ui and Motion for chat, accessible approval controls, trace summaries and live cart. Stream agent responses and handle disconnects without replaying writes.
+- **Commerce** — identity, profile, search, menu, cart, preview, order and tracking services. Use integer paise for arithmetic and explicit rupee conversions at boundaries. Compute travel from coordinates using a documented distance model. Benchmark assumptions before fixing speed, fee, rounding or multi-item preparation rules.
+- **MCP** — official TypeScript SDK, per-request authorization and typed results at `/mcp`. Keep the eight required names. Resolve update and replacement needs with additive tools if needed.
+- **Persistence** — Supabase hosted PostgreSQL through Prisma. Keep historical order prices and chosen address independent of later catalog or profile edits. A restartable simulator advances due orders conditionally so two ticks cannot skip stages.
+- **Hosting** — evaluate Vercel for web and Railway or Render for the persistent backend. Test HTTP streaming, proxy buffering, client timeouts, database connection limits and restart behavior before choosing hosts.
+
+## Proposed relationships
+
+```mermaid
+erDiagram
+  USER ||--|| PROFILE : has
+  USER ||--o{ ADDRESS : saves
+  USER ||--o{ TOKEN : owns
+  USER ||--o{ CART : owns
+  RESTAURANT ||--o{ DISH : serves
+  RESTAURANT ||--o{ CART : supplies
+  CART ||--o{ CART_ITEM : contains
+  DISH ||--o{ CART_ITEM : identifies
+  CART ||--o{ PREVIEW : versions
+  PREVIEW ||--o| PURCHASE : authorizes
+  USER ||--o{ PURCHASE : owns
+  PURCHASE ||--|{ ORDER_ITEM : snapshots
+  DISH ||--o{ ORDER_ITEM : identifies
+  PURCHASE ||--|{ STATUS_EVENT : records
+```
+
+Preserve source IDs as keys. Model one restaurant per active cart initially. Bind each preview to the owner, cart version, profile version, destination, totals and expiry. Enforce one purchase per preview in storage. Index owner lookups, restaurant menus and pending simulator transitions. Validate any further indexes with measured queries.
+
+## Identity and data flow
+
+```mermaid
+sequenceDiagram
+  participant C as Client
+  participant A as Identity API
+  participant M as MCP
+  participant S as Commerce services
+  participant D as Database
+  C->>A: Login or POST /api/eval/token with profile
+  A->>D: Verify login or create fresh eval principal
+  A-->>C: Session or scoped bearer
+  C->>M: Initialize, discover and invoke with bearer
+  M->>S: Validated input and authenticated principal
+  S->>D: Owner-scoped read or guarded transaction
+  D-->>S: Authoritative state
+  S-->>M: Typed result
+  M-->>C: Structured content or safe error
+```
+
+Genie exchanges the authenticated web session for server-held user credentials. External clients present their own bearer. Never send tokens to the model. See [execution detail](docs/FLOW.md), [trust limits](docs/SECURITY.md) and [evaluation design](docs/EVALUATION.md).
+
+## Compatibility review
+
+Local Node 22.23.2 clears the [Next.js minimum of 20.9](https://nextjs.org/docs/app/getting-started/installation), [Express 5 minimum of 18](https://expressjs.com/en/starter/installing.html) and [Prisma’s Node 22 range starting at 22.12](https://www.prisma.io/docs/orm/reference/system-requirements). Prisma lists TypeScript 5.4+ for TS users. These are runtime checks against published requirements only.
+
+See [workspace checks](docs/TESTING.md) for local verification. Before later phases review remaining peers. Check the [official MCP SDK](https://github.com/modelcontextprotocol/typescript-sdk) and Zod schema compatibility, AI SDK and Gemini provider pairing, Next/React UI peers, Prisma client generation and Vitest, Supertest and Playwright support. Verify Node runtime routes for server libraries and test deployment runtimes separately. Hosted compatibility is unverified.

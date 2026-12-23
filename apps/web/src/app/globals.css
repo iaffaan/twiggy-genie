@@ -1,0 +1,9 @@
+@import "tailwindcss";
+body {
+  background: #fffaf1;
+  color: #302219;
+  font-family: Arial, Helvetica, sans-serif;
+}
+::selection {
+  background: #ffce99;
+}
