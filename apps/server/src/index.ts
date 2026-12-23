@@ -1,3 +1,4 @@
+import { disconnect } from "@twiggy/database";
 import { existsSync } from "node:fs";
 import { createApp } from "./app.js";
 import { parseEnv } from "./config/env.js";
@@ -14,7 +15,11 @@ function start() {
   );
   server.once("error", startupFailure);
   function shutdown() {
-    server.close(() => (process.exitCode = 0));
+    server.close(() => {
+      void disconnect().catch(() => {
+        process.exitCode = 1;
+      });
+    });
     setTimeout(() => server.closeAllConnections(), 10000).unref();
   }
   process.once("SIGINT", shutdown);

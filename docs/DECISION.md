@@ -261,3 +261,183 @@ Append every meaningful technology, library choice or installation, algorithm, a
 - Affected files — tests/foundation.test.ts, scripts/check-docs.mjs, package.json
 - Verification method — Run verify and exercise page against running API.
 - Related decisions — DEC-002, DEC-010
+
+## DEC-014 · Database dependency selection
+
+- Decision ID — DEC-014
+- Date — 2026-12-23
+- Agent — Codex
+- Development phase — 2
+- Status — Accepted
+- Problem — Match CLI, generated client and PostgreSQL driver.
+- Context — Node 22.23.2 and TS 6.0.3 satisfy 7.10.1 engines and peers.
+- Selected approach — Pin prisma, @prisma/client and @prisma/adapter-pg at 7.10.1 with pg and @types/pg 8.23.1. Reuse Zod.
+- Alternatives considered — CLI 8.0.1 and legacy Prisma configuration.
+- Why this approach was selected — Latest stable client and adapter match the 7 CLI. pg satisfies the adapter range and supports read-only preflight.
+- Why other approaches were rejected — Mixing major versions risks incompatible generation and older instructions omit the adapter.
+- Advantages — One explicit toolchain.
+- Disadvantages — Recheck pins on upgrade.
+- Trade-offs — Use the matched release over newest standalone CLI.
+- Affected files — packages/database/package.json
+- Verification method — Check registry, clean install, generate and build.
+- Related decisions — DEC-007, DEC-011
+
+## DEC-015 · Installation and transitive fixes
+
+- Decision ID — DEC-015
+- Date — 2026-12-23
+- Agent — Codex
+- Development phase — 2
+- Status — Accepted
+- Problem — Reproduce the selected tooling without known audit findings.
+- Context — Strict install resolved 7.10.1 and pg 8.23.1. npm reported four high findings through two CLI dependencies.
+- Selected approach — Keep the single root lock, reuse tsx 4.23.16 and override effect under @prisma/config to 3.22.6 and mysql2 under prisma to 3.27.0. Resolve with npm update effect mysql2.
+- Alternatives considered — Forced CLI major upgrade or leave vulnerable pins.
+- Why this approach was selected — Same-major patched versions resolved both advisories without changing the adapter.
+- Why other approaches were rejected — An unmatched CLI breaks version alignment. Plain install retained the vulnerable lock entries.
+- Advantages — npm reported zero vulnerabilities after update.
+- Disadvantages — Upstream pins are overridden.
+- Trade-offs — Retest CLI commands and retire overrides when upstream catches up.
+- Affected files — package.json, package-lock.json, apps/server/package.json, packages/database/package.json
+- Verification method — npm ls, audit, ci, generate, validate, deploy and status.
+- Related decisions — DEC-014
+
+## DEC-016 · Prisma lifecycle and verified transport
+
+- Decision ID — DEC-016
+- Date — 2026-12-23
+- Agent — Codex
+- Development phase — 2
+- Status — Accepted
+- Problem — Use the configured Frankfurt session pooler without exposing credentials to Next.
+- Context — Both supplied URLs use port 5432. Default TLS trust rejected the chain.
+- Selected approach — Read root settings on demand with Node parseEnv. Verify target and published Supabase CA. Reuse one lazy PrismaPg client with three connections per process. Close on shutdown. Use one short-lived pg client for metadata.
+- Alternatives considered — Client per request, transaction pooler and unverified TLS.
+- Why this approach was selected — Session mode fits migrations. Bounding pools limits occupied backend sessions. The CA authenticates the server.
+- Why other approaches were rejected — Client churn exhausts connections and ignoring certificate failures risks secrets.
+- Advantages — Startup and ordinary tests need no credentials.
+- Disadvantages — Certificate renewal and pool sizing need attention.
+- Trade-offs — One extra preflight connection in exchange for explicit target checks.
+- Affected files — packages/database/src/env.ts, client.ts, inspect.ts, supabase-ca.crt, apps/server/src/index.ts
+- Verification method — Inspect with strict TLS, run live reads and disconnected API tests.
+- Related decisions — DEC-014
+
+## DEC-017 · Catalogue representation
+
+- Decision ID — DEC-017
+- Date — 2026-12-23
+- Agent — Codex
+- Development phase — 2
+- Status — Accepted
+- Problem — Keep source records round-trippable.
+- Context — Spice zero is real, names repeat and allergy labels overlap.
+- Selected approach — Retain snake_case fields and text keys. Use PostgreSQL Diet enum, text arrays, integer rupees, double precision coordinates and ratings. Restrict parent changes with a foreign key and apply range checks.
+- Alternatives considered — UUID keys, name uniqueness, free text diets, normalized allergen join and decimal price.
+- Why this approach was selected — Original IDs and array order survive direct comparison. Enum limits categories and integer matches source units.
+- Why other approaches were rejected — Name uniqueness loses variants. A join adds writes for a small list. Floating prices invite rounding.
+- Advantages — Simple bulk loading and validation.
+- Disadvantages — Adding a diet needs migration. Array labels lack a dictionary foreign key.
+- Trade-offs — Preserve source fidelity before introducing commerce policy.
+- Affected files — packages/database/prisma/schema.prisma and migrations
+- Verification method — Validate ranges, menu sizes and full field equality.
+- Related decisions — Adopts DEC-003, DEC-014
+
+## DEC-018 · Catalogue indexes
+
+- Decision ID — DEC-018
+- Date — 2026-12-23
+- Agent — Codex
+- Development phase — 2
+- Status — Accepted
+- Problem — Serve anticipated restaurant discovery and menu reads.
+- Context — 120 restaurants and 25 dishes per menu make single low-selectivity flags weak filters.
+- Selected approach — B-tree on city, is_open, cuisine supports city and open-city searches, including cuisine when all three are specified. B-tree on restaurant_id, veg_type, price supports parent joins, a menu and price ranges within one diet. Primary keys cover ID reads.
+- Alternatives considered — Individual flag, rating, preparation, spice, price and cuisine indexes or GIN on allergens.
+- Why this approach was selected — Leftmost columns match likely request boundaries. A short menu is cheap to filter.
+- Why other approaches were rejected — More indexes add storage and maintenance. GIN helps positive overlap but expected safety filters often exclude matches.
+- Advantages — Two compact access paths beyond primary keys.
+- Disadvantages — Cross-city and broad price or ranking scans may need more work.
+- Trade-offs — Revisit with EXPLAIN and measured queries in commerce phase.
+- Affected files — schema.prisma, migration.sql
+- Verification method — Inspect actual index definitions and defer workload benchmarks.
+- Related decisions — DEC-017
+
+## DEC-019 · Migration and privileges
+
+- Decision ID — DEC-019
+- Date — 2026-12-23
+- Agent — Codex
+- Development phase — 2
+- Status — Accepted
+- Problem — Isolate application writes from managed objects.
+- Context — Read-only preflight found no twiggy schema or conflicting names. The supplied postgres role bypasses RLS.
+- Selected approach — Generate SQL from empty, add checks and explicit transaction, deploy with Prisma into twiggy. Revoke schema, type and table access from PUBLIC and API roles. Enable RLS on both catalogues without policies.
+- Alternatives considered — Public tables, shadow database, automatic schema sync or new credentials.
+- Why this approach was selected — Dedicated schema includes migration history. Versioned SQL allows review before hosted writes.
+- Why other approaches were rejected — Public exposure and broad changes are unnecessary, creating roles is out of scope.
+- Advantages — No changes to managed schemas or Auth.
+- Disadvantages — Privileged owner can still see every row.
+- Trade-offs — Application authorization remains mandatory. Review a restricted runtime role separately.
+- Affected files — prisma.config.ts, prisma/migrations, src/inspect.ts, src/migrate.ts
+- Verification method — Check migration status, ownership, RLS, grants, constraints and server queries.
+- Related decisions — DEC-007, DEC-016
+
+## DEC-020 · Atomic ingestion and verification
+
+- Decision ID — DEC-020
+- Date — 2026-12-23
+- Agent — Codex
+- Development phase — 2
+- Status — Accepted
+- Problem — Allow repeat runs without destroying edits.
+- Context — Remote sequential writes are slow and source text is untrusted.
+- Selected approach — Validate entire v1 snapshot with Zod. Read target IDs in a repeatable-read transaction, refuse differences, insert missing parents then batches of 500 children, re-read before commit. Verify separately read-only.
+- Alternatives considered — Upsert, truncate, skipDuplicates alone or one call per row.
+- Why this approach was selected — Measured createMany counts and field checks distinguish matches from conflicts. Only committed counts are final.
+- Why other approaches were rejected — Overwrites hide drift, blind skips conceal altered rows and truncation risks unrelated data.
+- Advantages — Retries skip exact matches. Concurrent conflicting writes fail safely.
+- Disadvantages — Snapshot changes require review. Full reads consume memory.
+- Trade-offs — Small v1 fits in memory. Revisit streaming for larger exports.
+- Affected files — packages/database/src/validate-dataset.ts, seed.ts, verify-database.ts, catalogue.ts
+- Verification method — Seed twice and compare all scalar fields and ordered arrays including flagged records.
+- Related decisions — DEC-017, DEC-019
+
+## DEC-021 · Health and test separation
+
+- Decision ID — DEC-021
+- Date — 2026-12-23
+- Agent — Codex
+- Development phase — 2
+- Status — Accepted
+- Problem — Protect availability and avoid accidental hosted writes.
+- Context — The existing process check must remain database independent.
+- Selected approach — Inject a probe into createApp. Bound the public SELECT 1 wait, return fixed 200 or 503 JSON. Use isolated fixtures in Vitest and separate live status and read-only verification under test:db.
+- Alternatives considered — Ping on startup, expose driver errors or seed during verify.
+- Why this approach was selected — An unconfigured backend can still serve process health. Local tests are deterministic.
+- Why other approaches were rejected — Blocking startup breaks Phase 1 and raw errors can leak metadata.
+- Advantages — Offline builds and safe integration checks.
+- Disadvantages — Live checks require explicit commands.
+- Trade-offs — Health measures connectivity only. Full integrity requires separate verification.
+- Affected files — apps/server/src/app.ts, tests/database.test.ts, package.json
+- Verification method — Test both response bodies and run live HTTP and database checks.
+- Related decisions — DEC-013, DEC-016
+
+## DEC-022 · Offline Prisma configuration
+
+- Decision ID — DEC-022
+- Date — 2026-12-23
+- Agent — Codex
+- Development phase — 2
+- Status — Accepted
+- Problem — Keep connection strings out of the checkpoint.
+- Context — The initial empty-schema SQL diff used a credential-free loopback placeholder.
+- Selected approach — Omit the datasource during normal generation. Accept an operator-provided TWIGGY_OFFLINE_DATASOURCE only when needed for offline tooling. Administrative modes retain the validated configuration.
+- Alternatives considered — Keep a hardcoded placeholder or load live credentials during generation.
+- Why this approach was selected — The generated client builds without a database URL.
+- Why other approaches were rejected — A checked-in URL conflicts with the checkpoint requirement and live secrets are unnecessary for builds.
+- Advantages — Credential-independent tests and builds.
+- Disadvantages — Offline SQL generation needs an explicit shell setting.
+- Trade-offs — Keep ordinary generation simple while preserving an opt-in path for diff tooling.
+- Affected files — packages/database/prisma.config.ts, docs/DATABASE.md
+- Verification method — Run npm.cmd run verify and read-only db:verify. Do not apply migrations for this checkpoint.
+- Related decisions — DEC-016, DEC-019

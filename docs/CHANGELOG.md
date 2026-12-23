@@ -27,3 +27,17 @@ Next dev generated workspace-local apps/web/AGENTS.md. Ignored this generated fi
 ## P1-002 · 2026-12-23 · Codex
 
 Prepared the Phase 0 and Phase 1 Git checkpoint. Repeated local verification, reviewed project files and updated the handoff, progress and CI status. No application behavior or dataset changes.
+
+## P2-001 / 2026-12-23 / Codex
+
+Recovered P1-002 and selected the database workspace dependencies.
+
+Added Prisma schema, strict validation, read-only inspection and reviewed catalogue migration.
+
+Created packages/database with package.json, tsconfig.json, prisma.config.ts, public supabase-ca.crt, Prisma schema, migration lock and 20261223000100_catalogue SQL. Added src/admin.ts, catalogue.ts, client.ts, env.ts, index.ts, inspect.ts, migrate.ts, seed.ts, validate-dataset.ts and verify-database.ts, plus tests/database.test.ts and docs/DATABASE.md.
+
+Updated root workspace commands, lockfile, TS config, lint and formatter exclusions, environment example, Git ignore rules, API dependency, app factory, shutdown and documentation validator. Updated README, architecture, plan, decisions, flow, progress, handoff, issues, tests, security and walkthrough. No changes to web, shared contracts, supplied data or the evaluation contract.
+
+## P2-002 / 2026-12-23 / Codex
+
+Prepared the Phase 2 Git checkpoint. Removed the offline URL literal, documented the optional shell setting and verified public CA material. Kept the Prisma schema and migration sources under version control while excluding generated files and local data.

@@ -1,6 +1,6 @@
 # Twiggy Genie architecture
 
-**Phase 1** adds a Next.js health page, Express API and shared Zod contracts alongside the [offline analyzer](scripts/analyze_dataset.py). Supabase hosted PostgreSQL is confirmed for Phase 2. Prisma is retained. See [DEC-007](docs/DECISION.md) for proposed Supabase Auth verification in Express, separate temporary MCP identities and RLS. No storage or identity integration exists yet. The [brief](docs/REQUIREMENTS.md) owns the contract. The following future capabilities and policies are team proposals.
+**Phase 1** adds a Next.js health page, Express API and shared Zod contracts alongside the [offline analyzer](scripts/analyze_dataset.py). Phase 2 adds the [database workspace](docs/DATABASE.md), a dedicated twiggy schema in Supabase hosted PostgreSQL and a lazy Prisma 7 client. Express exposes GET /health/db. CLI ingestion and verification are separate from startup. See [DEC-007](docs/DECISION.md) for proposed Supabase Auth verification in Express, separate temporary MCP identities and RLS. Identity remains unimplemented. The [brief](docs/REQUIREMENTS.md) owns the contract. The following future capabilities and policies are team proposals.
 
 ## Components and trust boundaries
 
@@ -31,7 +31,7 @@ Use one modular TypeScript workspace with separate web and backend builds. Keep 
 - **Persistence** — Supabase hosted PostgreSQL through Prisma. Keep historical order prices and chosen address independent of later catalog or profile edits. A restartable simulator advances due orders conditionally so two ticks cannot skip stages.
 - **Hosting** — evaluate Vercel for web and Railway or Render for the persistent backend. Test HTTP streaming, proxy buffering, client timeouts, database connection limits and restart behavior before choosing hosts.
 
-## Proposed relationships
+## Proposed relationships beyond the implemented restaurant and dish pair
 
 ```mermaid
 erDiagram

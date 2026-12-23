@@ -1,12 +1,12 @@
 # Development plan
 
-Phase 1 verified locally on Windows. CI remains unverified. Stop before Phase 2. Each row is a proposed engineering milestone. M and G references follow the [brief](REQUIREMENTS.md). Keep safety tests alongside each feature. Capture evidence before marking a gate verified.
+Phase 1 verified locally on Windows. CI remains unverified. Phase 2 catalogue storage verified against hosted Supabase. Stop before Phase 3. Each row is a proposed engineering milestone. M and G references follow the [brief](REQUIREMENTS.md). Keep safety tests alongside each feature. Capture evidence before marking a gate verified.
 
 | Phase | Depends on | Tasks | Acceptance and verification |
 | --- | --- | --- | --- |
 | 0 · Foundation | Original fixtures | Inspect Git and tools, compare exports, establish shared docs | Reproduce report, check links, fixture hashes and working tree |
 | 1 · Workspace | 0 and authorization | Resolve compatible versions, create private npm workspaces, strict TS configs, lint and test scripts | Clean install from lockfile, build, typecheck, lint and run smoke tests on Windows and CI |
-| 2 · Storage | 1 | Model Supabase hosted PostgreSQL schema and Prisma migrations, validate and seed JSON | Migrate empty test DB, seed twice, compare IDs, counts, references and zero spice retention |
+| 2 · Storage | 1 | Use the [catalogue workflow](DATABASE.md) for Supabase PostgreSQL, Prisma migrations, JSON validation, import and health checks | Migrate empty test DB, seed twice, compare IDs, counts, references and zero spice retention |
 | 3 · Identity · M1 | 2 | Verify proposed Supabase Auth with Express and separate evaluation credentials, then signup, login, profile, address, bearer issuance and fresh eval users | Exercise four diets, repeated mint, expiry and two-user isolation |
 | 4 · Commerce · M2 | 3 | Menu and search filters, availability, distance, ETA and fees | Compare known coordinates, prices, ratings and filter intersections with fixtures |
 | 5 · Checkout · M2/M5 | 4 | Cart mutations, preview, confirmations, transactional placement, cancellation and simulator | Reject unsafe or stale actions without writes. Race two placements. Step through every state with a controlled clock |

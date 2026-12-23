@@ -1,0 +1,51 @@
+generator client {
+  provider = "prisma-client"
+  output = "../src/generated"
+  moduleFormat = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Diet {
+  veg
+  egg
+  nonveg
+}
+
+model Restaurant {
+  id String @id
+  name String
+  city String
+  cuisine String
+  description String
+  lat Float
+  lng Float
+  rating Float
+  open_hours String
+  is_open Boolean
+  price_band Int
+  dishes Dish[]
+
+  @@index([city, is_open, cuisine])
+  @@map("restaurants")
+}
+
+model Dish {
+  id String @id
+  restaurant_id String
+  restaurant Restaurant @relation(fields: [restaurant_id], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  name String
+  veg_type Diet
+  jain_friendly Boolean
+  spice_level Int
+  allergens String[]
+  price Int
+  prep_minutes Int
+  rating Float
+
+  @@index([restaurant_id, veg_type, price])
+  @@map("dishes")
+}

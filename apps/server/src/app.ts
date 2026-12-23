@@ -1,3 +1,4 @@
+import { ping } from "@twiggy/database";
 import express, { type ErrorRequestHandler, type Response } from "express";
 import helmet from "helmet";
 import cors from "cors";
@@ -21,7 +22,7 @@ const handleError: ErrorRequestHandler = (err: unknown, _req, res, next) => {
     return sendError(res, 413, { code: "TOO_LARGE", message: "Body too large" });
   sendError(res, 500, { code: "INTERNAL_ERROR", message: "Request failed" });
 };
-export function createApp(config: Config) {
+export function createApp(config: Config, probe: () => Promise<boolean> = ping) {
   const app = express();
   app.disable("x-powered-by");
   app.use((req, res, next) => {
@@ -50,6 +51,24 @@ export function createApp(config: Config) {
         version,
       }),
     );
+  });
+  app.get("/health/db", async (_req, res) => {
+    res.set("Cache-Control", "no-store");
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      const timeout = new Promise<boolean>((resolve) => {
+        timer = setTimeout(() => resolve(false), 5000);
+      });
+      if (await Promise.race([probe(), timeout])) {
+        res.json({ status: "ok", database: "connected" });
+        return;
+      }
+    } catch {
+      // Keep driver details out of HTTP and application logs.
+    } finally {
+      clearTimeout(timer);
+    }
+    res.status(503).json({ status: "error", database: "unavailable" });
   });
   app.use((_req, res) => sendError(res, 404, { code: "NOT_FOUND", message: "Route not found" }));
   app.use(handleError);

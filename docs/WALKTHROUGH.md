@@ -6,6 +6,10 @@ Run `npm.cmd run dev:web` alone. Open http://localhost:3000 and watch the backen
 
 Run `python scripts/analyze_dataset.py`. Open the [report](DATASET_ANALYSIS.md) and show that restaurant and dish exports agree after parsing. A CSV field can contain a comma inside quotes. A proper reader keeps that description in one column. Matching by ID also works if row order changes.
 
+## How can we verify the imported catalogue?
+
+Show `npm.cmd run db:validate` and then `npm.cmd run test:db` with the original files available. Compare the six cities, the 25 items per menu and 430 zero spice records. Review the [two import results](TESTING.md). Show GET /health/db and GET /health separately. The first checks a database round trip. The second reports process health even without configuration. No catalogue routes exist yet.
+
 ## How should an order work?
 
 The following answers describe the [proposal](../ARCHITECTURE.md). For “something spicy under ₹300 in 30 minutes, vegetarian, no peanuts”, combine the profile with request constraints. Search open menus, exclude incompatible dishes, check the full total and add travel time to preparation. If a location is missing, ask for it before promising an ETA. Present a feasible preview and wait.

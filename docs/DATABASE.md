@@ -1,0 +1,69 @@
+# Catalogue database
+
+## Boundary and connections
+
+The server and maintenance commands use [Prisma 7](https://www.prisma.io/docs/orm/v7/reference/prisma-cli-reference) with the PostgreSQL driver adapter. Supabase hosts PostgreSQL in Frankfurt. The web workspace never imports the database package. No Data API or Auth changes are required.
+
+Follow the [Supabase Prisma guide](https://supabase.com/docs/guides/database/prisma) and [TLS guidance](https://supabase.com/docs/guides/platform/ssl-enforcement). Both root .env settings use the owner's session pooler on port 5432. DATABASE_URL is the runtime connection and DIRECT_URL is the administrative connection. Session pooling supports long-lived clients and migrations without requiring direct IPv6 access. Both must refer to the same project and role. Use URL-encoded credentials. Keep settings out of the shell history and the browser.
+
+The loader resolves the root file relative to src or dist, parses without injecting its contents into process.env and gives shell values priority. It accepts the Frankfurt AWS session endpoint and postgres database. Driver schema is fixed to twiggy. The [public Supabase CA](https://supabase-downloads.s3-ap-southeast-1.amazonaws.com/prod/ssl/prod-ca-2021.crt) in packages/database/supabase-ca.crt is a trust anchor, with no private key. Verify renewal against the dashboard before April 2031. Node verifies the hostname and chain. Prisma uses strict certificate acceptance.
+
+The runtime constructs one PrismaClient lazily per process. Its adapter owns a maximum of three connections with 10 second acquisition and idle limits and a 15 second statement timeout. Each additional process has its own pool. Administration first closes a separate metadata connection. Simultaneous probes share one pending query. The API closes Prisma when its HTTP server drains. A missing setting leaves GET /health usable. GET /health/db waits up to five seconds for SELECT 1. Its deadline bounds the response, while underlying work can finish later within driver limits.
+
+## Schema
+
+```mermaid
+erDiagram
+  restaurants ||--o{ dishes : serves
+  restaurants {
+    text id PK
+    text name
+    text city
+    text cuisine
+    text description
+    float lat
+    float lng
+    float rating
+    text open_hours
+    boolean is_open
+    int price_band
+  }
+  dishes {
+    text id PK
+    text restaurant_id FK
+    text name
+    Diet veg_type
+    boolean jain_friendly
+    int spice_level
+    string_array allergens
+    int price
+    int prep_minutes
+    float rating
+  }
+```
+
+The [schema](../packages/database/prisma/schema.prisma) maps Restaurant and Dish to lower-case plural tables. All columns are required. Both ratings are 0–5, latitude ±90 and longitude ±180. Price bands are 1–4. Diet is veg, egg or nonveg. Spice is 0–5. Price is a nonnegative integer in rupees. Preparation takes a positive integral number of minutes. The foreign key restricts deletion and ID updates of referenced parents. IDs are original text and names can repeat. Allergens are ordered text arrays, including empty arrays. Keep descriptions inert and exclude them from model instructions.
+
+The primary keys support ID lookup. Additional B-trees cover (city, is_open, cuisine) and (restaurant_id, veg_type, price). See DEC-018 in the [log](DECISION.md) for trade-offs and deferred GIN evaluation.
+
+## Operation from the repository root
+
+1. Install with `npm.cmd ci`. Run `npm.cmd run db:generate` to emit local ESM TypeScript. The normal build regenerates it. Client generation and validation omit the datasource by default. For offline migration SQL generation only, supply an inert loopback datasource through the shell variable TWIGGY_OFFLINE_DATASOURCE. The diff engine requires this setting even for an empty source. No normal build invokes a migration or seed.
+2. Restore the original data files locally. Run `npm.cmd run db:validate` and `npm.cmd run db:check`. Inspect the identity flags, grants and existing objects. Stop on any unexpected schema. Keep the supplied files outside Git.
+3. Review the [initial SQL](../packages/database/prisma/migrations/20261223000100_catalogue/migration.sql). The initial diff used Prisma migrate diff with --from-empty --to-schema prisma/schema.prisma --script in packages/database. Range checks, required arrays, restricted privileges and transaction boundaries were added by hand. Never regenerate a deployed migration in place. Future changes need a new reviewed incremental migration.
+4. For an authorized deployment run `npm.cmd run db:migrate:deploy` then `npm.cmd run db:migrate:status`. The wrapper enables the real datasource only for administrative CLI commands and suppresses raw CLI output. Prisma tracks the migration under twiggy._prisma_migrations. No shadow database is needed.
+5. Run `npm.cmd run db:seed` only for an approved import. Run `npm.cmd run db:verify` to compare the entire supplied snapshot. Repeat the seed to confirm exact matches are skipped. `npm.cmd run test:db` runs migration status and verification without importing data.
+
+## Validation and change handling
+
+Only restaurants.json and dishes.json feed the importer. Use the [offline analyzer](../scripts/analyze_dataset.py) for independent CSV consistency. intents.json remains evaluation input. Strict Zod objects validate fields without coercion or trimming stored strings. Unique IDs must cover R001–R120 and D0001–D3000, all parents must resolve, and the distributions must match the [v1 audit](DATASET_ANALYSIS.md). The eight description deviations are detected by comparing the standard city and cuisine sentence. This check cannot identify every possible injection.
+
+Within one repeatable-read transaction, read only supplied IDs, abort on any differing record, then create missing parents followed by children in batches of 500. Another writer racing a unique key causes a failure and rollback. A pre-commit read checks complete equality including array order, spelling, ratings and flags. The separate verifier runs read-only and repeats the comparison, counts and eight named spot checks. Records outside the supplied IDs are outside the comparison and remain untouched.
+
+For changed files stop and review the difference against the original distribution. A legitimate new snapshot needs versioned validation expectations and an explicitly approved data change for conflicting IDs. Never treat a failed run as proof of zero committed rows after a network interruption. Check read-only state first.
+
+## Access and troubleshooting
+
+The inspected postgres role owns the catalogue and bypasses RLS. Both tables have RLS enabled with no application policies. PUBLIC, anon, authenticated and service_role lack catalogue grants. Do not reuse this credential in Next.js. Enforce owner checks separately before personal data is introduced. See [security](SECURITY.md).
+
+If verification fails, check variable presence, session mode, region, port, CA validity and network reachability without printing configuration. For unexpected history or conflicts, preserve all records and compare deployment status and the intended migration with the owner. Do not reset the database. Keep Studio local and close it immediately after inspection because the role can write.

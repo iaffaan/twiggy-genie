@@ -1,5 +1,5 @@
 {
   "extends": "./tsconfig.base.json",
-  "compilerOptions": { "noEmit": true, "rootDir": "." },
-  "include": ["apps/server/src", "tests"]
+  "compilerOptions": { "noEmit": true, "allowImportingTsExtensions": true, "rootDir": "." },
+  "include": ["packages/database/prisma.config.ts", "apps/server/src", "tests"]
 }

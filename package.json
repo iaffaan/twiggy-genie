@@ -12,19 +12,29 @@
   },
   "packageManager": "npm@12.2.1",
   "scripts": {
-    "dev": "npm run build -w @twiggy/shared && concurrently -k -n api,web \"npm run dev -w @twiggy/server\" \"npm run dev -w @twiggy/web\"",
+    "dev": "npm run build -w @twiggy/shared && npm run db:build && concurrently -k -n api,web \"npm run dev -w @twiggy/server\" \"npm run dev -w @twiggy/web\"",
     "dev:web": "npm run build -w @twiggy/shared && npm run dev -w @twiggy/web",
-    "dev:server": "npm run build -w @twiggy/shared && npm run dev -w @twiggy/server",
-    "build": "npm run build -w @twiggy/shared && npm run build -w @twiggy/server && npm run build -w @twiggy/web",
+    "dev:server": "npm run build -w @twiggy/shared && npm run db:build && npm run dev -w @twiggy/server",
+    "build": "npm run build -w @twiggy/shared && npm run db:build && npm run build -w @twiggy/server && npm run build -w @twiggy/web",
     "start": "concurrently -k -n api,web \"npm run start -w @twiggy/server\" \"npm run start -w @twiggy/web\"",
-    "typecheck": "npm run build -w @twiggy/shared && tsc -p tsconfig.json && npm run typecheck -w @twiggy/web",
+    "typecheck": "npm run build -w @twiggy/shared && npm run db:build && tsc -p tsconfig.json && npm run typecheck -w @twiggy/web",
     "lint": "eslint . --max-warnings 0",
     "format": "prettier --write \"apps/**/*.{ts,tsx,css,mjs,json}\" \"packages/**/*.{ts,json}\" \"tests/**/*.ts\" \"scripts/*.mjs\" \"*.json\" \"*.mjs\"",
     "format:check": "prettier --check \"apps/**/*.{ts,tsx,css,mjs,json}\" \"packages/**/*.{ts,json}\" \"tests/**/*.ts\" \"scripts/*.mjs\" \"*.json\" \"*.mjs\"",
-    "test": "npm run build -w @twiggy/shared && vitest run",
-    "test:watch": "npm run build -w @twiggy/shared && vitest watch",
+    "test": "npm run build -w @twiggy/shared && npm run db:build && vitest run",
+    "test:watch": "npm run build -w @twiggy/shared && npm run db:build && vitest watch",
     "docs:check": "node scripts/check-docs.mjs",
-    "verify": "npm run docs:check && npm run typecheck && npm run lint && npm run format:check && npm test && npm run build"
+    "verify": "npm run docs:check && npm run typecheck && npm run lint && npm run format:check && npm test && npm run build",
+    "db:generate": "npm run generate -w @twiggy/database",
+    "db:build": "npm run db:generate && npm run build -w @twiggy/database",
+    "db:validate": "npm run validate -w @twiggy/database && node --import tsx packages/database/src/admin.ts validate",
+    "db:check": "node --import tsx packages/database/src/admin.ts check",
+    "db:migrate:deploy": "node --import tsx packages/database/src/admin.ts deploy",
+    "db:migrate:status": "node --import tsx packages/database/src/admin.ts status",
+    "db:seed": "npm run db:build && node packages/database/dist/admin.js seed",
+    "db:verify": "npm run db:build && node packages/database/dist/admin.js verify",
+    "db:studio": "node --import tsx packages/database/src/admin.ts studio",
+    "test:db": "npm run db:migrate:status && npm run db:verify"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
@@ -38,6 +48,15 @@
     "supertest": "7.3.2",
     "typescript": "6.0.3",
     "typescript-eslint": "8.77.0",
-    "vitest": "5.1.2"
+    "vitest": "5.1.2",
+    "tsx": "4.23.16"
+  },
+  "overrides": {
+    "@prisma/config": {
+      "effect": "3.22.6"
+    },
+    "prisma": {
+      "mysql2": "3.27.0"
+    }
   }
 }

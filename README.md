@@ -3,7 +3,7 @@ AI-powered food ordering platform with MCP integration, conversational commerce 
 
 ## India AI Open · Round 2
 
-Phase 0 covers the engineering plan and a reproducible audit of the supplied food catalog. Phase 1 adds a development page and a health API. Database, MCP, ordering, authentication and AI remain future work.
+Phase 0 covers the engineering plan and a reproducible audit of the supplied food catalog. Phase 1 adds a development page and a health API. Phase 2 adds Supabase PostgreSQL ingestion and database health. MCP, ordering, authentication and AI remain future work.
 
 ## Local workspace
 
@@ -19,7 +19,26 @@ Open http://localhost:3000 and check http://localhost:4000/health. Stop with Ctr
 
 Use `npm.cmd run typecheck`, `npm.cmd run lint`, `npm.cmd run format:check`, `npm.cmd run docs:check`, `npm.cmd test` and `npm.cmd run test:watch` individually. `npm.cmd run format` writes project code and configs only. The [verification guide](docs/TESTING.md) covers scope.
 
-The root [.env.example](.env.example) is a reference. Put optional PORT and WEB_ORIGIN overrides in apps/server/.env and NEXT_PUBLIC_API_URL in apps/web/.env.local. WEB_ORIGIN must be a canonical HTTP(S) origin without a trailing slash. Rebuild web after changing its public API origin. Keep PORT local to the API so Next retains port 3000. NODE_ENV defaults to development on the API. Set it to production in the API environment for production use. Future secret names are placeholders only.
+The root [.env.example](.env.example) is a reference. Put optional PORT and WEB_ORIGIN overrides in apps/server/.env and NEXT_PUBLIC_API_URL in apps/web/.env.local. WEB_ORIGIN must be a canonical HTTP(S) origin without a trailing slash. Rebuild web after changing its public API origin. Keep PORT local to the API so Next retains port 3000. NODE_ENV defaults to development on the API. Set it to production in the API environment for production use. Live database commands use the ignored root .env. Future identity and model settings remain optional.
+
+## Phase 2 catalogue
+
+The [database guide](docs/DATABASE.md) covers the schema, SSL, security, migrations and retry policy. Direct database work belongs in @twiggy/database. Keep DATABASE_URL and DIRECT_URL in the root .env only. Both currently use the Frankfurt session pooler on port 5432. Offline tests and builds need neither variable. GET /health/db returns 200 for a successful probe and 503 when unavailable. The landing page still checks GET /health.
+
+| Root command | Purpose |
+| --- | --- |
+| `npm.cmd run db:generate` | Generate Prisma client locally |
+| `npm.cmd run db:build` | Generate and compile database package |
+| `npm.cmd run db:validate` | Check Prisma schema and local catalogue JSON |
+| `npm.cmd run db:check` | Read-only target and privilege inspection |
+| `npm.cmd run db:migrate:status` | Compare migration history with local migrations |
+| `npm.cmd run db:migrate:deploy` | Apply reviewed pending migrations to the configured target, only when authorized |
+| `npm.cmd run db:seed` | Import missing v1 IDs in a transaction, refusing conflicts |
+| `npm.cmd run db:verify` | Read and compare every supplied field against local JSON |
+| `npm.cmd run test:db` | Separate live status and integrity checks without seeding |
+| `npm.cmd run db:studio` | Start privileged Prisma Studio locally for manual inspection. Stop with Ctrl+C |
+
+The catalogue has already been imported into the configured project. Use test:db for repeat checks. Original data remains excluded pending redistribution approval.
 
 ## Offline dataset audit
 

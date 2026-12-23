@@ -12,6 +12,7 @@ export default defineConfig([
       "**/next-env.d.ts",
       "coverage/**",
       "data/**",
+      "packages/database/src/generated/**",
     ],
   },
   js.configs.recommended,

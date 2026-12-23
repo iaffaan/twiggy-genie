@@ -26,9 +26,9 @@ Keep deterministic checks in CI. Run paid live evaluations separately with recor
 
 Use the [root commands](../README.md) from a clean workspace. The root verify script runs docs:check, typecheck, lint (zero warnings), format:check, test and build. Next generates route types. Root tsc checks API and tests, workspace compilers check shared declarations and web. Do not run a build against an active web dev server.
 
-Vitest exercises independent Express instances, fresh timestamps and version, headers, JSON 404 and parser errors, configuration defaults and rejection, CORS preflight and denied origin, log and response disclosure, malformed contracts and a live request through the web fetch helper. The [walkthrough](WALKTHROUGH.md) covers manual browser recovery. No Playwright, database, MCP or agent suite yet.
+Vitest exercises independent Express instances, fresh timestamps and version, headers, JSON 404 and parser errors, configuration defaults and rejection, CORS preflight and denied origin, log and response disclosure, malformed contracts and a live request through the web fetch helper. The [walkthrough](WALKTHROUGH.md) covers manual browser recovery. Phase 2 adds a separate live database check. No Playwright, MCP or agent suite yet.
 
-The Node docs check covers 17 required paths, decision headings and matching IDs, supersession references, relative inline Markdown file targets, handoff headings and progress bullet markers. It cannot verify semantics, anchors, external URLs or diagram rendering.
+The Node docs check covers 18 required paths, decision headings and matching IDs, supersession references, relative inline Markdown file targets, handoff headings and progress bullet markers. It cannot verify semantics, anchors, external URLs or diagram rendering.
 
 Selection references include [Next setup](https://nextjs.org/docs/app/getting-started/installation), [environment variables](https://nextjs.org/docs/app/guides/environment-variables), [Tailwind PostCSS](https://tailwindcss.com/docs/installation/framework-guides/nextjs), [Express](https://expressjs.com/en/starter/installing.html), [TypeScript ESLint](https://typescript-eslint.io/users/dependency-versions/) and [Vitest](https://vitest.dev/guide/). Registry manifests supplied exact engine and peer ranges.
 
@@ -39,3 +39,26 @@ Node 22.23.2, npm.cmd 12.2.1, Git 2.55.0.windows.5 and Python 3.12.10. npm.cmd i
 After ci, npm.cmd run format and npm.cmd run verify passed locally. All 14 Vitest cases passed, route types generated, strict compilation and ESLint passed with zero warnings, Prettier matched, shared and API emitted ESM and Next prerendered /. npm.cmd start served HTTP 200 on / and /health and JSON 404 on /missing. Brave rendered Backend connected and v0.1.0. npm.cmd run dev served the same three responses. An invalid PORT exited 1 without a stack. An isolated Node import on port 45991 returned 200 before process.emit('SIGTERM') and refused connections after it. This checks the handler only. Tool terminal Ctrl+C did not propagate reliably and test processes needed explicit cleanup. No remote CI, mobile viewport or browser outage simulation was run.
 
 Standalone npm.cmd run dev:server and npm.cmd run dev:web also returned 200 for the page and health and 404 for /missing. Stopped both test trees.
+
+## Phase 2 verification
+
+Read-only inspection found no previous catalogue or migration history. db:validate passed and db:migrate:deploy created the isolated catalogue. First status attempt failed before metadata output. A separate inspection succeeded and db:migrate:status passed on retry. First seed inserted 120 and 3000, skipped none, updated none, failed none.
+
+Independent db:verify passed. Second db:seed committed with zero inserts, 120 restaurants and 3000 dishes skipped, zero updates and zero failures.
+
+After resolving transitive audit findings, npm.cmd ci --prefer-offline --strict-peer-deps --no-fund installed 491 packages with zero audit findings. npm 12 blocked install hooks for esbuild, Prisma and its engine. npm.cmd run db:generate succeeded without relaxing script restrictions. Generation on a fresh machine may need network access for the engine.
+
+tests/database.test.ts uses synthetic records and injected probes. It covers type and range errors, repeated names, zero spice, exact hostile text, closed status, empty and multiple allergens, duplicate or orphan IDs, conflicts before writes, skips and HTTP redaction. The original tests/foundation.test.ts remains unchanged. npm.cmd run test:db separately checks migration history and complete supplied rows. It never runs the seed. Use the [database guide](DATABASE.md) to run it with local files and connection settings.
+
+Supertest against the compiled production app with the real Prisma probe returned 200 twice on GET /health/db, 200 on /health and 404 for /restaurants and /dishes. After disconnecting and overriding DATABASE_URL to empty within the test process, /health/db returned the fixed 503 envelope and /health remained 200.
+
+### P2-001 results on Windows
+
+- npm.cmd run verify passed with 18 documents and 21 decisions, strict type checking, lint, format:check, 42 Vitest cases across two files (14 original and 28 new), client generation and all production builds.
+- npm.cmd run test:db passed after the repeat seed. The two valid primary keys, both composite indexes and validated foreign key were present. Both catalogue tables have RLS and no public or API role grants. A separate read-only SQL aggregate confirmed one completed migration with matching local SHA-256, zero policies, 120 distinct restaurant IDs, 3000 distinct dish IDs, zero orphans and zero menus outside 25.
+- All 31320 fields matched including R001, R007, R013, R023, R041, D0001, D0010 and D0013. Counts matched the [audit](DATASET_ANALYSIS.md) including all eight description deviations, nine closed venues, 739 repeated restaurant/name pairs, 430 zero spice levels and 875 empty allergen arrays. The analyzer reproduced the report in memory. All six intake hashes remained unchanged.
+- No configured connection strings or passwords matched the reviewed project files or 11 generated web static assets. Studio UI, remote CI, throughput and real user isolation remain untested.
+
+### P2-002 checkpoint review
+
+npm.cmd run verify passed with 42 tests, Prisma generation and production builds. npm.cmd run db:verify matched every supplied field in a read-only transaction across 120 restaurants and 3000 dishes. No migrations or seed commands ran. The canonical PEM matched one X.509 CA certificate, with a verified self-signature and the expected SHA-256 fingerprint. Local data, credentials and generated clients remain excluded.

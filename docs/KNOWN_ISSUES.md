@@ -16,3 +16,5 @@ Evidence comes from the [audit](DATASET_ANALYSIS.md) and local tooling checks. P
 | K10 | npm 12 blocked esbuild postinstall. | No bypass needed in local build or dev. Recheck native package resolution on CI. |
 | K11 | Tool terminal Ctrl+C did not terminate the nested Windows processes. | Closed smoke processes explicitly. API signal handler tested separately. Verify interactive shutdown in a regular terminal. |
 | K12 | Windows checks only. | Remote CI and other platforms unverified. |
+| K13 | Default TLS trust rejected the session pooler certificate. | Resolved with the public Supabase Root 2021 CA. Keep hostname validation on and review renewal before April 2031. |
+| K14 | Supplied postgres owner bypasses RLS. | Restrict access to trusted server processes. Review a least-privilege role before personal data and test application isolation separately. |

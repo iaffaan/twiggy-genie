@@ -2,13 +2,33 @@
 
 ## Current checkpoint
 
+P2-002 / 2026-12-23 / Codex / Git checkpoint for P2-001. The owner authorized one Phase 2 commit and a normal push from main to origin/main, based on 27ba745. Stop before Phase 3. Hosted schema and data are already live. Recover via AGENTS.md and review untracked files.
+
+- Read [database operations](DATABASE.md), [flow](FLOW.md), [inventory](CHANGELOG.md), DEC-014 through DEC-021 and [test evidence](TESTING.md). Both root settings are present in ignored .env. Data and generated clients remain ignored. No web credentials.
+- Migration 20261223000100_catalogue is applied once with matching checksum. The twiggy schema contains only the two catalogue tables, Diet type, related constraints and indexes and Prisma history. The supplied postgres role bypasses RLS. Do not assume future user isolation.
+- The first seed inserted 120 restaurants and 3000 dishes. The second inserted none and skipped all 3120. Both had no updates or failures. Read-only verification matched all 31320 source fields. Prefer npm.cmd run test:db for recovery checks.
+
+## Evidence and failed approaches
+
+- P2-002 review confirmed a single public Supabase CA certificate and excluded generated clients, real environment files and datasets. Removed the hardcoded offline placeholder from Prisma config. npm.cmd run verify passed with 42 tests and production builds. npm.cmd run db:verify matched every supplied field for 120 restaurants and 3000 dishes. No migration, seed or database changes during P2-002. Verify publication through Git history and origin/main.
+
+- Initial certificate verification failed. Configured the published Supabase CA without weakening trust. A transient first status failure cleared on inspection and retry. Increased the connection budget to ten seconds. Offline Prisma diff needed an explicit inert datasource. Review [known issues](KNOWN_ISSUES.md).
+- Resolved four npm findings with narrow same-major overrides and targeted update. Clean npm ci, generation, npm.cmd run verify (42 tests), test:db and compiled live and unconfigured health checks passed. Dataset hashes and regenerated report matched. Remote CI and Studio UI were not tested.
+
+## Next authorized work
+
+Await authorization for Phase 3. Review restricted backend roles, application-level isolation, registered Supabase Auth compatibility and separate temporary evaluation bearers before implementing identity. Keep the evaluation contract intact.
+
+## Historical P1-002
+
+
 P1-002 / 2026-12-23 / Codex / Git checkpoint for Phase 0 and Phase 1. The owner authorized one commit on main and a normal push to origin/main. Both branches started at 4aa5027. Recover via AGENTS.md and use Git history to identify the checkpoint by its subject, `feat: initialize Twiggy Genie monorepo and engineering foundation`. Phase 2 still requires explicit authorization.
 
 - [Inventory](CHANGELOG.md) and [execution](FLOW.md) cover the new private web, server and shared workspaces, tooling and check scripts. Only public health and landing page are implemented. No database, authentication, ordering, MCP or AI.
 - DEC-007 through DEC-013 record selection and installation. Supabase hosted PostgreSQL confirmed, Prisma retained. Registered Supabase Auth and separate evaluation credentials proposed. Preserve the fresh-user POST /api/eval/token contract.
 - No secrets required. See [.env.example](../.env.example) for optional workspace overrides. Local data is ignored pending redistribution approval. All six intake SHA-256 values matched after verification. Generated audit still matches P0-001.
 
-## Evidence and failed approaches
+### Evidence at P1-002
 
 - P1-002 repeated `npm.cmd run verify` on Windows. Documentation, type checking, lint, formatting, all 14 tests and production builds passed. Reviewed 45 candidate files for secrets and generated outputs. Only the root .env.example contains environment defaults. The six original files under data/ remain ignored and unchanged. Verify publication with `git ls-remote origin refs/heads/main` against the local checkpoint.
 
@@ -16,10 +36,6 @@ P1-002 / 2026-12-23 / Codex / Git checkpoint for Phase 0 and Phase 1. The owner 
 - Initial lint included generated Modernize hooks and missing Node globals. Scoped out generated files and imported Node builtins. npm.cmd run verify passed after ci with 14 tests, builds and all static checks. See [full evidence](TESTING.md).
 - npm.cmd start, run dev and both standalone scripts passed smoke checks. Brave displayed Backend connected v0.1.0 in production. Test servers stopped. Ctrl+C through tool PTY did not propagate reliably. API shutdown handler passed separately. npm blocked esbuild postinstall without breaking tested commands. Remote CI unverified.
 - Earlier P0 instructions below are historical only. Original data is still required for offline analysis.
-
-## Next authorized work
-
-Await permission. For Phase 2 review [issues](KNOWN_ISSUES.md), verify Prisma and Supabase connection modes, plan isolated migrations and repeatable JSON seeding. Preserve raw IDs and zero spice values. Defer identity compatibility to Phase 3.
 
 ## Historical P0-001
 
@@ -33,6 +49,8 @@ Phase 0 complete locally. Stop here until Phase 1 is authorized. Last committed 
 - Required environment variables for Phase 0 — none. Future database, model and identity credentials are unspecified. Keep secrets out of Git.
 
 ### Evidence and failed approaches
+
+- P2-002 review confirmed a single public Supabase CA certificate and excluded generated clients, real environment files and datasets. Removed the hardcoded offline placeholder from Prisma config. npm.cmd run verify passed with 42 tests and production builds. npm.cmd run db:verify matched every supplied field for 120 restaurants and 3000 dishes. No migration, seed or database changes during P2-002. Verify publication through Git history and origin/main.
 
 - Windows PowerShell, Node v22.23.2, npm.cmd 12.2.1, Git 2.55.0.windows.5, Python 3.12.10. Plain npm selected npm.ps1 and failed due to execution policy. Use npm.cmd without changing policy. No tsc, psql or Docker detected on PATH.
 - Ran `python scripts/analyze_dataset.py` repeatedly. Final report SHA-256 matched on consecutive runs (`90DE5BA57DA5E151FBBB274FF9B55BB70533B5E401F009098DA456E09AB4C710`). All six original file hashes matched intake.

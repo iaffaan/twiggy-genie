@@ -142,3 +142,75 @@ CORS can finish preflight early. Unmatched routes reach the JSON 404 middleware.
 | scripts/check-docs.mjs check(ok, message) | Flag structural violations | void | Module loops → check | Reads Markdown at module level, reports failures and sets exit code | Missing files or invalid links |
 
 Root test and test:watch compile shared before Vitest discovers tests/foundation.test.ts. Tests call the app factory, Supertest manages temporary listeners and the web helper test opens a loopback port and restores environment state. A failing assertion fails the run. Verify runs documentation, type, lint, format, tests and production builds in sequence.
+
+### P2-001 · 2026-12-23 · Codex
+
+- Files created — packages/database, tests/database.test.ts and [DATABASE.md](DATABASE.md). See [inventory](CHANGELOG.md) for schema, certificate and tools.
+- Files modified — root build and quality settings, server app and startup, documentation checker and the [project records](HANDOFF.md).
+- Functions added — database functions below. Modified createApp and shutdown. No Phase 1 endpoints removed.
+- Previous flow — process health only. Updated flow — optional connectivity probe plus separate operator commands. Web does not import database code.
+- Reason — protect source fidelity and isolate remote writes from normal builds. DEC-014 through DEC-021.
+- Actual verification — [test evidence](TESTING.md) covers inspection, deployment, both imports and live health.
+
+```mermaid
+flowchart TD
+  Admin[admin.ts main] --> Load[loadDataset and checkSnapshot]
+  Load --> Inspect[Read-only inspect]
+  Inspect -->|deploy only| Deploy[Prisma migrate deploy]
+  Inspect -->|seed| Tx[Repeatable read transaction]
+  Inspect -->|verify| RO[Read only transaction]
+  Tx --> Compare[Read supplied IDs and check conflicts]
+  Compare -->|different fields| Abort[Rollback]
+  Compare -->|missing only| Parents[Restaurant createMany]
+  Parents --> Children[Dish batches up to 500]
+  Children --> Verify[Read all supplied rows and compare]
+  RO --> Verify
+  Verify -->|mismatch| Abort
+  Verify -->|match| Commit[Commit and report counts]
+  Abort --> Close[Disconnect]
+  Commit --> Close
+```
+
+```mermaid
+sequenceDiagram
+  participant C as HTTP client
+  participant A as Express createApp
+  participant P as Lazy Prisma client
+  participant D as Session pooler
+  C->>A: GET /health/db
+  A->>P: ping with five second response deadline
+  P->>D: SELECT 1 over verified TLS
+  alt Result is 1
+    D-->>P: Row
+    P-->>A: true
+    A-->>C: 200 ok connected
+  else Missing config, failure or timeout
+    A-->>C: 503 error unavailable
+  end
+```
+
+Root dev, typecheck, test and build generate and compile the database workspace before server imports. Standalone web only needs shared. Source paths below are relative to packages/database/src except where noted. Administrative metadata commands use tsx. Import and verification run compiled dist/admin.js. Shell variables take priority over parsed root .env. The server's existing optional workspace .env loads first at startup.
+
+| Function and file | Purpose and inputs | Output | Caller and calls | Effects | Errors |
+| --- | --- | --- | --- | --- | --- |
+| admin.ts main() | Dispatch argv command | Promise | Root scripts → inspect, migrate, loadDataset or runCatalogue | CLI status and exit code | Catch reports safe categories only |
+| env.ts connection(key) | Select a URL and validate target | URL | poolOptions or migrationUrl → parseEnv | Reads root file when present | Missing or unexpected values fail closed |
+| env.ts migrationUrl(studio) | Require matching role and host | Administrative URL | inspect or prisma.config.ts → connection twice | Adds schema and certificate settings | Target mismatch stops CLI |
+| env.ts poolOptions() | Build TLS pool settings | pg options | inspect or database → connection | Reads public CA | File or config error |
+| inspect.ts inspect() | Check target and privileges | Target and relation flags | main, migrate or runCatalogue → pg Client | Metadata read in read-only transaction then close | Reject unknown target or failed connection |
+| migrate.ts migrate(action) | Run deploy, status or Studio | Promise | main → inspect and local Prisma CLI | Deploy writes reviewed migration. Studio is privileged | Suppresses raw CLI text and fails on conflict or pending status |
+| client.ts database() | Initialize once | PrismaClient | probe or runCatalogue → poolOptions and PrismaPg | Lazy connection on first query | Invalid settings or driver error |
+| client.ts ping() and probe() | Share an in-flight probe | Promise of boolean | createApp handler → database and SELECT 1 | Read only, clear pending on settlement | Handler maps error or deadline to 503 |
+| client.ts disconnect() | Release current client | Promise | runCatalogue finally or apps/server/src/index.ts shutdown → $disconnect | Drains pool | Shutdown records failure exit code |
+| validate-dataset.ts loadDataset() | Load two JSON arrays | Catalogue | main or runCatalogue → validateDataset and checkSnapshot | Local file reads | Invalid input stops before write |
+| validate-dataset.ts validateDataset(restaurants,dishes) | Check unknown arrays | Typed records | loadDataset or tests → Zod, ID sets | None | Invalid types, ranges, duplicate or orphan |
+| validate-dataset.ts checkSnapshot(data), summarize(data), counts(values) | Compare snapshot and distributions | Statistics | loadDataset or verify → summarize → counts | Reports mismatched metrics | Unexpected IDs or counts abort |
+| catalogue.ts runCatalogue(write) | Choose transaction mode | Promise | main → loadDataset, inspect, database, seed or verify, disconnect | Read-only unless explicitly seeding | Rollback on transaction error |
+| seed.ts seed(tx,data) | Insert missing records | Inserted and skipped counts | runCatalogue → readCatalogue, missing, createMany and verify | Parent writes before dish writes | Conflict, count or comparison error aborts transaction |
+| verify-database.ts readCatalogue(tx,data) | Select supplied IDs | Two arrays | seed or verify → findMany | Two database reads | Driver failures propagate |
+| verify-database.ts missing(source,existing) | Compare by ID | Absent rows | seed or verify → isDeepStrictEqual | Reports conflicting ID | Duplicate or changed record aborts |
+| verify-database.ts verify(tx,data) | Check full fidelity and specific IDs | Statistics | seed or runCatalogue → readCatalogue, missing, checkSnapshot | Database reads and summary | Missing, altered or orphan records fail |
+
+### P2-002 / 2026-12-23 / Codex
+
+Changed packages/database/prisma.config.ts and the checkpoint records. No new functions. Previously client generation supplied a fixed offline URL. It now omits the datasource by default, with an optional shell setting for offline tools. Administrative commands retain migrationUrl. DEC-022 records the reason. Generation passed in npm.cmd run verify. No migration or seed was run for this checkpoint.

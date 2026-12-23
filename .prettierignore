@@ -7,3 +7,5 @@ package-lock.json
 coverage/
 docs/
 *.md
+
+packages/database/src/generated/

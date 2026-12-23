@@ -1,10 +1,16 @@
-# Security design · planned
+# Security design
 
-M1–M5 define the required protections in the [brief](REQUIREMENTS.md). These are proposed enforcement points and tests. No control is deployed.
+M1–M5 define the required protections in the [brief](REQUIREMENTS.md). Local HTTP protections and hosted catalogue controls are implemented. Identity and commerce controls remain proposed.
 
 ## Local Phase 1 controls
 
 Express sets Helmet headers, allows the configured browser origin, caps JSON at 16 KiB and returns schema-checked responses. CORS limits browser reads and cannot authenticate a caller. Completion logs contain method, status and duration only. The health check is public and reports process health only. The web bundle exposes the public API origin. Keep all privileged keys and database URLs server-side.
+
+## Hosted catalogue controls
+
+The [catalogue](DATABASE.md) lives in twiggy. The inspected postgres owner has BYPASSRLS. Prisma uses this role through the session pooler. RLS is enabled on both tables, with no policy granting external access. Explicit revocations include PUBLIC, anon, authenticated and service_role. This does not isolate future users of a privileged backend. Keep authorization and owner predicates in application services. Review a restricted role before handling sensitive user data. No credentials or Auth settings were created or changed.
+
+Only the database workspace reads root connection variables. Use the packaged CA and verify the Frankfurt host. Run administrative commands through the sanitized wrappers. Never paste driver logs, raw CLI output or environment values into tickets. Restrict Studio to a trusted workstation. GET /health/db intentionally exposes only binary connectivity state.
 
 ## Proposed identity and authorization
 
