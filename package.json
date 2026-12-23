@@ -34,7 +34,8 @@
     "db:seed": "npm run db:build && node packages/database/dist/admin.js seed",
     "db:verify": "npm run db:build && node packages/database/dist/admin.js verify",
     "db:studio": "node --import tsx packages/database/src/admin.ts studio",
-    "test:db": "npm run db:migrate:status && npm run db:verify"
+    "test:db": "npm run db:migrate:status && npm run db:verify",
+    "test:runtime": "npm run db:build && node scripts/verify-runtime.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

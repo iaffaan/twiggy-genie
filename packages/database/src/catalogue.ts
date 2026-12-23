@@ -1,4 +1,6 @@
-import { database, disconnect } from "./client.js";
+import { PrismaPg } from "@prisma/adapter-pg";
+import { PrismaClient } from "./generated/client.js";
+import { poolOptions, schema } from "./env.js";
 import { seed } from "./seed.js";
 import { verify } from "./verify-database.js";
 import { loadDataset } from "./validate-dataset.js";
@@ -27,8 +29,12 @@ export async function runCatalogue(write: boolean) {
     )
   )
     throw new Error("Catalogue guard failed");
+  const maintenance = new PrismaClient({
+    adapter: new PrismaPg(poolOptions(), { schema }),
+    log: [],
+  });
   try {
-    const result = await database().$transaction(
+    const result = await maintenance.$transaction(
       async (tx) => {
         if (!write) await tx.$executeRaw`SET TRANSACTION READ ONLY`;
         if (write) return seed(tx, data);
@@ -38,6 +44,6 @@ export async function runCatalogue(write: boolean) {
     );
     console.log(write ? "Import committed" : "Read-only verification passed", result);
   } finally {
-    await disconnect();
+    await maintenance.$disconnect();
   }
 }

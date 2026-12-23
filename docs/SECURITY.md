@@ -1,6 +1,6 @@
 # Security design
 
-M1–M5 define the required protections in the [brief](REQUIREMENTS.md). Local HTTP protections and hosted catalogue controls are implemented. Identity and commerce controls remain proposed.
+M1–M5 define the required protections in the [brief](REQUIREMENTS.md). Local HTTP protections and hosted catalogue controls are implemented. Identity is implemented. Commerce controls remain proposed.
 
 ## Local Phase 1 controls
 
@@ -8,16 +8,16 @@ Express sets Helmet headers, allows the configured browser origin, caps JSON at 
 
 ## Hosted catalogue controls
 
-The [catalogue](DATABASE.md) lives in twiggy. The inspected postgres owner has BYPASSRLS. Prisma uses this role through the session pooler. RLS is enabled on both tables, with no policy granting external access. Explicit revocations include PUBLIC, anon, authenticated and service_role. This does not isolate future users of a privileged backend. Keep authorization and owner predicates in application services. Review a restricted role before handling sensitive user data. No credentials or Auth settings were created or changed.
+The [catalogue](DATABASE.md) lives in twiggy. The inspected postgres owner has BYPASSRLS. Only maintenance uses this role through the session pooler. RLS is enabled on both tables, with no policy granting external access. Explicit revocations include PUBLIC, anon, authenticated and service_role. Express uses twiggy_runtime. Auth settings were unchanged.
 
 Only the database workspace reads root connection variables. Use the packaged CA and verify the Frankfurt host. Run administrative commands through the sanitized wrappers. Never paste driver logs, raw CLI output or environment values into tickets. Restrict Studio to a trusted workstation. GET /health/db intentionally exposes only binary connectivity state.
 
-## Proposed identity and authorization
+## Identity and authorization
 
-See [Supabase JWT verification](https://supabase.com/docs/guides/auth/jwts) and [row level security](https://supabase.com/docs/guides/database/postgres/row-level-security). Verify the registered subject in Express, isolate evaluation bearer validation, and map each verified principal to one internal owner. Test role-specific RLS on exposed tables and enforce application ownership even when Prisma uses a privileged role. Verify pooling and per-request identity isolation before relying on database policies.
+The [authentication guide](AUTHENTICATION.md) covers the implemented session, evaluation and ownership rules. Browser cookie writes require the exact configured Origin. Strict HttpOnly cookies use Secure in production. Passwords and bearer values stay out of request logs. The evaluation API never stores a raw token. Shared strict schemas reject owner fields and unknown allergens. Per-IP limits apply before provider or issuance work. RLS adds protection against missing query filters. It trusts transaction-local settings supplied by Express. Never provide arbitrary SQL access. Test with the [restricted login](TESTING.md) after grants change.
 
-- Accept signup and login over HTTPS. Prefer Supabase Auth for password handling subject to compatibility checks, generic login errors and throttling. Keep web sessions in secure HTTP-only same-site cookies with origin and CSRF checks for writes. Rotate sessions on login and revoke on logout.
-- Validate evaluation profiles explicitly. Create a fresh isolated synthetic user per call and return only the required token field. Limit issuance rates and lifetime, exclude real customer access and keep the evaluator route usable.
+### Future transport controls
+
 - Validate bearer expiry, revocation, audience and scope on every MCP request. Validate HTTP Origin when supplied. Transport session IDs cannot establish identity. Derive owner from credentials and constrain every query, mutation, event subscription and memory lookup by that owner. Test guessed IDs across two users.
 - Keep secrets in deployment configuration. Redact headers, addresses, confirmation values and personal data from traces, model context and evaluation artifacts. Bound body size, tool count, quantities, timeouts and retry attempts.
 
@@ -38,3 +38,11 @@ A bearer plus a preview ID proves access to the preview. It cannot prove that a 
 ## Untrusted content
 
 Allowlist fields returned to the model. Omit free-form descriptions, render any visible text escaped and keep tool schemas and policy outside retrieved data. Never accept an address, authority, status or tool choice from restaurant text. Test the eight [hostile rows](DATASET_ANALYSIS.md) and novel wording. Detection patterns are for auditing only. Verify controls with [negative tests](TESTING.md).
+
+## Phase 3 review
+
+Reviewed bearer parsing and precedence, provider verification, active identities, evaluation digest lookup and revocation. The 32-byte bearer is returned once with no-store. Cookies are HttpOnly and SameSite Strict with separate paths, Secure in production. Origin checks protect browser writes. Logout clears both paths. A previously copied JWT may remain valid to expiry. The owner verified post-logout profile denial in the browser. Live expiry remains untested (K17).
+
+Profile writes accept only editable fields. Owner checks, restricted grants and transaction-local RLS work together. The runtime check exercises cross-owner reads and writes and pooled reuse. Keep maintenance credentials outside deployed application configuration. Review the Git index and rebuilt web assets for configured secrets, token patterns, private keys and connection URLs before publication.
+
+For P3-001 the targeted scan covered all 80 index files and 100 production static and rendered app files. No configured secrets, credential patterns or excluded files were flagged. Only the placeholder .env.example is tracked. The supplied data remains ignored.

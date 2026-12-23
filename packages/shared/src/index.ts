@@ -10,3 +10,4 @@ export const apiErrorSchema = z.strictObject({
   error: z.strictObject({ code: z.string().min(1), message: z.string().min(1) }),
 });
 export type ApiErrorResponse = z.infer<typeof apiErrorSchema>;
+export * from "./identity.js";

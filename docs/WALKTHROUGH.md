@@ -25,3 +25,11 @@ The following answers describe the [proposal](../ARCHITECTURE.md). For “someth
 **Why compare allergens separately from diet?** The audit counts 193 egg-type dishes and 255 egg allergen labels. A diet category alone cannot implement an egg exclusion.
 
 **Describe a real evaluation failure and fix.** No end-to-end run exists yet. Intent 5 is a fixture conflict found by inspection. After a real failure, record the case ID, redacted trace, expected and observed behavior, root cause, change, regression test and measured rerun here. Keep the first failure visible.
+
+## Phase 3 account demonstration
+
+Open /profile without a session. The shell checks the API and sends an unauthenticated browser to login. Use /signup only with your own mailbox, confirm there, then sign in. Save a display name, city, preferences, INR budget and one delivery address with decimal coordinates. Reload to check persistence. Sign out and try /profile again. Avoid screenshots with personal data.
+
+For the separate evaluator journey run [the PowerShell check](../scripts/verify-identity.ps1) against a local API. It verifies two independent owners with identical initial preferences and checks that only A changes. See [authentication](AUTHENTICATION.md) for the lifecycle. Commerce remains planned.
+
+The owner completed the registered journey on 2026-12-23. Also reopen the tab before logout to check session persistence, then sign in again after checking access denial to confirm saved preferences return. These [manual results](TESTING.md) do not cover live expiration.

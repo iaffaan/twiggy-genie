@@ -1,0 +1,134 @@
+import { randomUUID, randomBytes } from "node:crypto";
+import { Pool } from "pg";
+import process from "node:process";
+import console from "node:console";
+import { poolOptions } from "../packages/database/dist/env.js";
+
+function check(valid) {
+  if (!valid) throw new Error("Isolation check failed");
+}
+async function verifyRuntime() {
+  const pool = new Pool({ ...poolOptions(true), max: 1 });
+  const a = randomUUID(),
+    b = randomUUID(),
+    subject = randomUUID(),
+    hash = randomBytes(32).toString("hex");
+  const client = await pool.connect();
+  let released = false;
+  try {
+    const {
+      rows: [role],
+    } = await client.query(`SELECT current_user='twiggy_runtime' AND session_user=current_user
+ AND NOT (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication)
+ AND NOT has_database_privilege(oid,current_database(),'CREATE')
+ AND NOT has_schema_privilege(oid,'twiggy','CREATE')
+ AND NOT has_schema_privilege(oid,'public','CREATE')
+ AND NOT EXISTS(SELECT FROM pg_auth_members WHERE member=r.oid)
+ AND NOT EXISTS(SELECT FROM pg_class WHERE relowner=r.oid)
+ AND NOT has_table_privilege('twiggy.users','UPDATE,DELETE,TRUNCATE')
+ AND NOT has_table_privilege('twiggy.restaurants','INSERT,UPDATE,DELETE')
+ AND NOT has_table_privilege('twiggy.dishes','INSERT,UPDATE,DELETE')
+ AND NOT has_table_privilege('twiggy._prisma_migrations','SELECT')
+ AND NOT has_column_privilege('twiggy.user_profiles','userId','UPDATE')
+ AND NOT has_column_privilege('twiggy.evaluation_tokens','digest','UPDATE')
+ AND (SELECT count(*) FROM pg_class WHERE relnamespace='twiggy'::regnamespace AND relname IN ('users','addresses','user_profiles','evaluation_tokens') AND relrowsecurity AND NOT has_table_privilege('anon',oid,'SELECT,INSERT,UPDATE,DELETE') AND NOT has_table_privilege('authenticated',oid,'SELECT,INSERT,UPDATE,DELETE'))=4 AS safe, pg_backend_pid() AS pid
+ FROM pg_roles r WHERE rolname=current_user`);
+    check(role?.safe);
+    const context = (owner, sub, digest) =>
+      client.query(
+        "SELECT set_config('twiggy.owner',$1,true),set_config('twiggy.subject',$2,true),set_config('twiggy.digest',$3,true)",
+        [owner, sub, digest],
+      );
+    try {
+      await client.query("BEGIN");
+      await context(a, subject, "");
+      await client.query(
+        `INSERT INTO twiggy.users(id,kind,"supabaseId","updatedAt") VALUES ($1,'registered',$2,now())`,
+        [a, subject],
+      );
+      await client.query(
+        `INSERT INTO twiggy.user_profiles("userId",allergens,"updatedAt") VALUES ($1,'{}',now())`,
+        [a],
+      );
+      await client.query(
+        `INSERT INTO twiggy.addresses("userId",city,lat,lng,simulated,text,"updatedAt") VALUES ($1,'Pune',1,2,false,'Synthetic',now())`,
+        [a],
+      );
+      await context(b, "", hash);
+      await client.query(
+        `INSERT INTO twiggy.users(id,kind,"expiresAt","updatedAt") VALUES ($1,'evaluation',now()+interval '1 hour',now())`,
+        [b],
+      );
+      await client.query(
+        `INSERT INTO twiggy.user_profiles("userId",allergens,"updatedAt") VALUES ($1,'{}',now())`,
+        [b],
+      );
+      await client.query(
+        `INSERT INTO twiggy.evaluation_tokens("userId",digest,"expiresAt") VALUES ($1,$2,now()+interval '1 hour')`,
+        [b, hash],
+      );
+      check((await client.query("SELECT FROM twiggy.evaluation_tokens")).rowCount === 1);
+      check((await client.query("SELECT FROM twiggy.addresses")).rowCount === 0);
+      check(
+        (
+          await client.query('UPDATE twiggy.addresses SET label=$1 WHERE "userId"=$2', [
+            "Forbidden",
+            a,
+          ])
+        ).rowCount === 0,
+      );
+      check(
+        (await client.query('UPDATE twiggy.user_profiles SET budget=111 WHERE "userId"=$1', [a]))
+          .rowCount === 0,
+      );
+      await context(a, subject, "");
+      check((await client.query("SELECT FROM twiggy.evaluation_tokens")).rowCount === 0);
+      check((await client.query("SELECT FROM twiggy.users WHERE id=$1", [b])).rowCount === 0);
+      check(
+        (await client.query('SELECT FROM twiggy.user_profiles WHERE "userId"=$1', [b])).rowCount ===
+          0,
+      );
+      check(
+        (await client.query('UPDATE twiggy.user_profiles SET budget=222 WHERE "userId"=$1', [b]))
+          .rowCount === 0,
+      );
+      check(
+        (await client.query('UPDATE twiggy.user_profiles SET budget=333 WHERE "userId"=$1', [a]))
+          .rowCount === 1,
+      );
+      check(
+        (
+          await client.query('UPDATE twiggy.addresses SET label=$1 WHERE "userId"=$2', [
+            "Allowed",
+            a,
+          ])
+        ).rowCount === 1,
+      );
+    } finally {
+      await client.query("ROLLBACK");
+    }
+    await client.query("BEGIN READ ONLY");
+    await context(a, subject, hash);
+    await client.query("COMMIT");
+    client.release();
+    released = true;
+    const {
+      rows: [clean],
+    } = await pool.query(`SELECT pg_backend_pid() AS pid,
+ COALESCE(current_setting('twiggy.owner',true),'')='' AND COALESCE(current_setting('twiggy.subject',true),'')=''
+ AND COALESCE(current_setting('twiggy.digest',true),'')='' AND NOT EXISTS(SELECT FROM twiggy.users)
+ AND NOT EXISTS(SELECT FROM twiggy.user_profiles) AND NOT EXISTS(SELECT FROM twiggy.evaluation_tokens)
+ AND NOT EXISTS(SELECT FROM twiggy.addresses) AS safe`);
+    check(clean.safe && clean.pid === role.pid);
+    console.log(
+      "PASS: restricted login, RLS, two identity kinds, owned writes and clean pooled reuse.",
+    );
+  } finally {
+    if (!released) client.release(true);
+    await pool.end();
+  }
+}
+verifyRuntime().catch(() => {
+  console.error("Runtime privilege or isolation test failed.");
+  process.exitCode = 1;
+});

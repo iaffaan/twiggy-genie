@@ -1,4 +1,4 @@
-# Progress · P2-002
+# Progress · P3-001
 
 Use [ ] pending, [~] in progress, [!] blocked, [x] completed and [v] verified. Verification requires evidence for the specific check.
 
@@ -11,7 +11,8 @@ Use [ ] pending, [~] in progress, [!] blocked, [x] completed and [v] verified. V
 - [v] P1-002 pre-commit verification passed on Windows. Reviewed the Phase 0 and Phase 1 file list, environment template and dataset exclusions. See [handoff](HANDOFF.md).
 - [v] Phase 2 catalogue migration, two seeds, field parity, RLS, live health and 42 local tests. See [verification](TESTING.md).
 - [v] P2-002 Git checkpoint checks passed. Local verify, read-only catalogue comparison and public CA review recorded in [testing](TESTING.md).
-- [ ] Phase 3 authentication and profiles.
+- [v] P3-001 Phase 3 authentication and profiles. Restricted login provisioned and additive migration applied. Live evaluation isolation, role and pooled reuse checks passed. The owner verified five registered browser checks separately. See [manual results](TESTING.md).
+- [v] Phase 3 automated checks. 94 tests, production builds, migration status, read-only catalogue parity and integration scripts. See [testing](TESTING.md).
 - [ ] Phase 4 commerce search.
 - [ ] Phase 5 checkout, simulator and guardrails.
 - [ ] Phase 6 MCP and real client.

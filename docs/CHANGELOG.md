@@ -41,3 +41,11 @@ Updated root workspace commands, lockfile, TS config, lint and formatter exclusi
 ## P2-002 / 2026-12-23 / Codex
 
 Prepared the Phase 2 Git checkpoint. Removed the offline URL literal, documented the optional shell setting and verified public CA material. Kept the Prisma schema and migration sources under version control while excluding generated files and local data.
+
+## P3-001 · 2026-12-23 · Phase 3 accepted
+
+Recovered P2-002. Inspected privileges and Auth settings read-only.
+
+Created user, profile, address and token models and a separate restricted login. Split runtime and maintenance clients.
+
+Installed the three pinned API dependencies and added shared validation, server Auth, evaluation minting, profile storage and browser pages. Added a runtime integration check, a two-user PowerShell smoke test, 52 offline tests, the [authentication guide](AUTHENTICATION.md) and updated project records. See [evidence](TESTING.md). The owner confirmed profile persistence across reload and return login, tab session persistence, logout redirect and post-logout access denial. No catalogue import. Live expiry remains untested.

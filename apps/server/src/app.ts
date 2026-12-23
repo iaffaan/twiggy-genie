@@ -1,3 +1,4 @@
+import { identityRoutes, type Services } from "./auth/routes.js";
 import { ping } from "@twiggy/database";
 import express, { type ErrorRequestHandler, type Response } from "express";
 import helmet from "helmet";
@@ -22,7 +23,11 @@ const handleError: ErrorRequestHandler = (err: unknown, _req, res, next) => {
     return sendError(res, 413, { code: "TOO_LARGE", message: "Body too large" });
   sendError(res, 500, { code: "INTERNAL_ERROR", message: "Request failed" });
 };
-export function createApp(config: Config, probe: () => Promise<boolean> = ping) {
+export function createApp(
+  config: Config,
+  probe: () => Promise<boolean> = ping,
+  services?: Services,
+) {
   const app = express();
   app.disable("x-powered-by");
   app.use((req, res, next) => {
@@ -40,7 +45,14 @@ export function createApp(config: Config, probe: () => Promise<boolean> = ping) 
     next();
   });
   app.use(helmet());
-  app.use(cors({ origin: [config.WEB_ORIGIN], methods: ["GET"] }));
+  app.use(
+    cors({
+      origin: [config.WEB_ORIGIN],
+      methods: ["GET", "PATCH", "POST"],
+      credentials: true,
+      allowedHeaders: ["Authorization", "Content-Type"],
+    }),
+  );
   app.use(express.json({ limit: "16kb" }));
   app.get("/health", (_req, res) => {
     res.set("Cache-Control", "no-store").json(
@@ -70,6 +82,7 @@ export function createApp(config: Config, probe: () => Promise<boolean> = ping) 
     }
     res.status(503).json({ status: "error", database: "unavailable" });
   });
+  app.use("/api", identityRoutes(config, services));
   app.use((_req, res) => sendError(res, 404, { code: "NOT_FOUND", message: "Route not found" }));
   app.use(handleError);
   return app;

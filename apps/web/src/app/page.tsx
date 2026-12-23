@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { HealthStatus } from "../components/health-status";
 export default function Home() {
   return (
@@ -13,7 +14,7 @@ export default function Home() {
           Twiggy
         </div>
         <span className="rounded-full border border-orange-200 bg-orange-100/50 px-3 py-1.5 text-xs font-semibold text-orange-900">
-          Phase 1 · In development
+          Phase 3 · In development
         </span>
       </header>
       <section className="my-auto flex flex-col items-center py-12 text-center">
@@ -54,6 +55,13 @@ export default function Home() {
           A food ordering assistant that will help you find meals that fit your taste, diet and
           budget.
         </p>
+        <nav className="mt-6 flex flex-wrap items-center justify-center gap-5 font-semibold text-orange-800">
+          <Link href="/login">Sign in</Link>
+          <Link className="rounded-xl bg-orange-700 px-5 py-3 text-white" href="/signup">
+            Create account
+          </Link>
+          <Link href="/profile">Profile</Link>
+        </nav>
         <HealthStatus />
       </section>
     </main>

@@ -3,7 +3,7 @@ AI-powered food ordering platform with MCP integration, conversational commerce 
 
 ## India AI Open · Round 2
 
-Phase 0 covers the engineering plan and a reproducible audit of the supplied food catalog. Phase 1 adds a development page and a health API. Phase 2 adds Supabase PostgreSQL ingestion and database health. MCP, ordering, authentication and AI remain future work.
+Phase 0 covers the engineering plan and a reproducible audit of the supplied food catalog. Phase 1 adds a development page and a health API. Phase 2 adds Supabase PostgreSQL ingestion and database health. Phase 3 adds [authentication and profiles](docs/AUTHENTICATION.md). MCP, ordering and AI remain future work.
 
 ## Local workspace
 
@@ -19,7 +19,13 @@ Open http://localhost:3000 and check http://localhost:4000/health. Stop with Ctr
 
 Use `npm.cmd run typecheck`, `npm.cmd run lint`, `npm.cmd run format:check`, `npm.cmd run docs:check`, `npm.cmd test` and `npm.cmd run test:watch` individually. `npm.cmd run format` writes project code and configs only. The [verification guide](docs/TESTING.md) covers scope.
 
-The root [.env.example](.env.example) is a reference. Put optional PORT and WEB_ORIGIN overrides in apps/server/.env and NEXT_PUBLIC_API_URL in apps/web/.env.local. WEB_ORIGIN must be a canonical HTTP(S) origin without a trailing slash. Rebuild web after changing its public API origin. Keep PORT local to the API so Next retains port 3000. NODE_ENV defaults to development on the API. Set it to production in the API environment for production use. Live database commands use the ignored root .env. Future identity and model settings remain optional.
+The root [.env.example](.env.example) is a reference. Put optional PORT and WEB_ORIGIN overrides in apps/server/.env and NEXT_PUBLIC_API_URL in apps/web/.env.local. WEB_ORIGIN must be a canonical HTTP(S) origin without a trailing slash. Rebuild web after changing its public API origin. Keep PORT local to the API so Next retains port 3000. NODE_ENV defaults to development on the API. Set it to production in the API environment for production use. Live database commands use the ignored root .env. Offline checks do not require identity settings.
+
+## Accounts and live checks
+
+Express uses RUNTIME_DATABASE_URL for database health and identity. Registered sessions also need SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY in the ignored root .env. Keep the privileged maintenance variables separate from the deployed server. See [provisioning](docs/DATABASE.md). With dev running open /signup, confirm your email, use /login and save /profile. Enter decimal latitude and longitude for a single default delivery address. Reload and sign out.
+
+Run `npm.cmd run test:runtime` separately for the live rollback and pooled isolation checks. With the API listening on local port 4000, run `.\scripts\verify-identity.ps1` for the live two-user check. It creates two temporary profiles, verifies ownership and revokes the tokens. Records remain in storage. Never paste tokens into logs.
 
 ## Phase 2 catalogue
 

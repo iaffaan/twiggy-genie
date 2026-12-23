@@ -6,9 +6,12 @@ const file = new URL("../../../.env", import.meta.url);
 const certificate = new URL("../supabase-ca.crt", import.meta.url);
 export const schema = "twiggy";
 
-export function connection(key: "DATABASE_URL" | "DIRECT_URL") {
+export function setting(key: string) {
   const env = existsSync(file) ? parseEnv(readFileSync(file, "utf8")) : {};
-  const value = process.env[key] ?? env[key];
+  return process.env[key] ?? env[key];
+}
+export function connection(key: "DATABASE_URL" | "DIRECT_URL" | "RUNTIME_DATABASE_URL") {
+  const value = setting(key);
   if (!value) throw new Error("Missing database configuration");
   const url = new URL(value);
   if (
@@ -42,8 +45,10 @@ export function migrationUrl(studio = false) {
   direct.searchParams.set(studio ? "sslrootcert" : "sslcert", fileURLToPath(certificate));
   return direct.href;
 }
-export function poolOptions() {
-  const url = connection("DATABASE_URL");
+export function poolOptions(runtime = false) {
+  const url = connection(runtime ? "RUNTIME_DATABASE_URL" : "DATABASE_URL");
+  if (runtime && !/^twiggy_runtime\.[a-z0-9]+$/.test(url.username))
+    throw new Error("Restricted login required");
   return {
     host: url.hostname,
     port: Number(url.port),

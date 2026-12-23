@@ -62,3 +62,37 @@ Supertest against the compiled production app with the real Prisma probe returne
 ### P2-002 checkpoint review
 
 npm.cmd run verify passed with 42 tests, Prisma generation and production builds. npm.cmd run db:verify matched every supplied field in a read-only transaction across 120 restaurants and 3000 dishes. No migrations or seed commands ran. The canonical PEM matched one X.509 CA certificate, with a verified self-signature and the expected SHA-256 fingerprint. Local data, credentials and generated clients remain excluded.
+
+## Phase 3 verification
+
+The initial offline suite passed 92 cases including 42 unchanged regressions. The identity tests use an injected provider and repository. The hosted /auth/v1/settings check confirmed email signup and required confirmation using the publishable key. An invalid JWT-shaped probe returned 401 on /api/auth/me. No live successful login is inferred from these checks.
+
+Run npm.cmd run test:runtime separately. scripts/verify-runtime.mjs checks effective role capabilities, tables and RLS, then creates two synthetic application principals in one transaction and rolls back all fixture writes. It checks both directions of visibility, address and profile writes, token visibility, and clean settings on the same backend PID after pooled reuse. This passed against the restricted hosted login. It does not create Supabase Auth accounts.
+
+Run scripts/verify-identity.ps1 with the local API running. The live script passed issuance, distinct identities, repeated requests, persisted changes to A, unchanged B, revoked replay rejection and continued B access. Both test tokens were revoked. Synthetic rows remain for later approved retention handling. No catalogue changes.
+
+### Final automated pass on Windows
+
+- npm.cmd run verify passed docs:check (19 required documents and 30 decisions), typecheck, lint, format:check, test (94 passing in three files) and build. This includes 42 pre-existing cases and 52 identity tests. The latter include two HTTP simulations of browser refresh, covering retry of a PATCH and termination after an invalid refresh. Neither simulates passage of time on the hosted provider.
+- npm.cmd run db:migrate:status and npm.cmd run db:verify succeeded. All 120 restaurants and 3,000 dishes matched field for field. No seed. All 40 supplied intent profiles passed evaluationSchema in an offline ESM check. 39 omitted budget. Recalculated all six reference points from source.
+- npm.cmd run test:runtime passed separately with hosted PostgreSQL. Both health probes returned 200. Missing credentials returned 401. Local HTTP GETs returned 200 for /, /login, /signup and the /profile session-checking shell. No private profile is included in that shell.
+- A local request sequence included signup confirmation (202), then after API restart a successful POST, successful reads and a profile PATCH (200). Logs deliberately omit payloads, paths and identities. The owner separately confirmed the visible results below. Provider expiry and automatic refresh have only been exercised with simulations.
+- Git comparison and static production asset scan found no matches for configured settings or database passwords among 80 Git-visible files and 16 static assets. This is a targeted scan and cannot rule out every possible secret.
+
+The temporary API used localhost on IPv6. The original PowerShell check passed against a separate IPv4 listener. Changed the script to localhost and reran successfully on the active API at port 4000. The sandbox blocked direct PS1 execution. The reviewed script ran in the approved local shell without changing execution policy. Both live runs revoked both of their own test tokens.
+
+### Owner-performed manual browser verification (2026-12-23)
+
+The owner reported five passing checks with a registered account. These results are separate from the 94 automated cases.
+
+1. Saved profile edits persisted after reload.
+2. Reopening the tab preserved the authenticated session.
+3. Logout redirected to the login page.
+4. The protected profile was inaccessible after logout.
+5. Signing in again restored the saved preferences.
+
+No live token expiration cycle was tested. Session persistence alone cannot establish refresh after expiry. See K17 in [known issues](KNOWN_ISSUES.md).
+
+### P3-001 final rerun
+
+On 2026-12-23 npm.cmd run verify, npm.cmd run db:verify and npm.cmd run test:runtime all exited successfully. The final review included staged changes and the rebuilt web output. No migration, seed or live expiry test was run during finalization.

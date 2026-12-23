@@ -2,20 +2,32 @@
 
 ## Current checkpoint
 
+P3-001 / 2026-12-23 / Codex / Phase 3 accepted. Base P2-002 at 669706d. The checkpoint commit includes [registered sessions, evaluation tokens and profile management](AUTHENTICATION.md). The identity migration and restricted login are already live. Do not repeat provisioning or reseed. RUNTIME_DATABASE_URL is local and ignored. Reserve the postgres role for maintenance.
+
+## Evidence and failed approaches
+
+Final npm.cmd run verify passed 94 tests and production builds. npm.cmd run db:verify matched 120 restaurants and 3,000 dishes. npm.cmd run test:runtime passed role, RLS, ownership and pooled reuse checks. The owner separately confirmed all five [manual browser checks](TESTING.md). No live token expiration cycle was tested. See K17 in [known issues](KNOWN_ISSUES.md). The PowerShell smoke check previously required an approved local shell and localhost for IPv6. Its synthetic records remain revoked. No policy change.
+
+## Next authorized work
+
+Stop at Phase 3. Await separate authorization for Phase 4. Recover the checkpoint commit with git log and compare main with origin/main before subsequent work.
+
+## Historical P2-002
+
 P2-002 / 2026-12-23 / Codex / Git checkpoint for P2-001. The owner authorized one Phase 2 commit and a normal push from main to origin/main, based on 27ba745. Stop before Phase 3. Hosted schema and data are already live. Recover via AGENTS.md and review untracked files.
 
 - Read [database operations](DATABASE.md), [flow](FLOW.md), [inventory](CHANGELOG.md), DEC-014 through DEC-021 and [test evidence](TESTING.md). Both root settings are present in ignored .env. Data and generated clients remain ignored. No web credentials.
 - Migration 20261223000100_catalogue is applied once with matching checksum. The twiggy schema contains only the two catalogue tables, Diet type, related constraints and indexes and Prisma history. The supplied postgres role bypasses RLS. Do not assume future user isolation.
 - The first seed inserted 120 restaurants and 3000 dishes. The second inserted none and skipped all 3120. Both had no updates or failures. Read-only verification matched all 31320 source fields. Prefer npm.cmd run test:db for recovery checks.
 
-## Evidence and failed approaches
+### Evidence and failed approaches
 
 - P2-002 review confirmed a single public Supabase CA certificate and excluded generated clients, real environment files and datasets. Removed the hardcoded offline placeholder from Prisma config. npm.cmd run verify passed with 42 tests and production builds. npm.cmd run db:verify matched every supplied field for 120 restaurants and 3000 dishes. No migration, seed or database changes during P2-002. Verify publication through Git history and origin/main.
 
 - Initial certificate verification failed. Configured the published Supabase CA without weakening trust. A transient first status failure cleared on inspection and retry. Increased the connection budget to ten seconds. Offline Prisma diff needed an explicit inert datasource. Review [known issues](KNOWN_ISSUES.md).
 - Resolved four npm findings with narrow same-major overrides and targeted update. Clean npm ci, generation, npm.cmd run verify (42 tests), test:db and compiled live and unconfigured health checks passed. Dataset hashes and regenerated report matched. Remote CI and Studio UI were not tested.
 
-## Next authorized work
+### Next authorized work
 
 Await authorization for Phase 3. Review restricted backend roles, application-level isolation, registered Supabase Auth compatibility and separate temporary evaluation bearers before implementing identity. Keep the evaluation contract intact.
 

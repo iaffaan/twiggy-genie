@@ -441,3 +441,163 @@ Append every meaningful technology, library choice or installation, algorithm, a
 - Affected files — packages/database/prisma.config.ts, docs/DATABASE.md
 - Verification method — Run npm.cmd run verify and read-only db:verify. Do not apply migrations for this checkpoint.
 - Related decisions — DEC-016, DEC-019
+
+## DEC-023 · Server authentication dependencies
+
+- Decision ID — DEC-023
+- Date — 2026-12-23
+- Agent — Codex
+- Development phase — 3
+- Status — Accepted
+- Problem — Provide email authentication without handling password storage.
+- Context — Verified Node 22.23.2, Express 5 and Supabase email confirmation configuration.
+- Selected approach — Select @supabase/supabase-js 2.121.0 for official server Auth calls, express-rate-limit 8.7.6 for bounded requests and cookie 2.0.2 for parsing. Use Express to issue cookies.
+- Alternatives considered — Browser local storage, custom password storage and manual cookie parsing.
+- Why this approach was selected — Verified getUser calls keep trust server-side and established middleware handles parsing and limits.
+- Why other approaches were rejected — Browser-readable token storage increases exposure and password handling duplicates Supabase.
+- Advantages — Only the server needs provider configuration.
+- Disadvantages — Server round trips and CSRF controls required.
+- Trade-offs — Keep MCP bearer validation independent of browser sessions.
+- Affected files — apps/server/package.json, package-lock.json
+- Verification method — Verify npm peers, provider mocks, protected routes and live settings.
+- Related decisions — DEC-007, DEC-021
+
+## DEC-024 · Install server dependencies
+
+- Decision ID — DEC-024
+- Date — 2026-12-23
+- Agent — Codex
+- Development phase — 3
+- Status — Accepted
+- Problem — Reproduce Auth builds
+- Context — Server owns the provider client and HTTP parsing.
+- Selected approach — Install exact versions from DEC-023 in @twiggy/server with one root lockfile.
+- Alternatives considered — Root dependencies or a second web installation.
+- Why this approach was selected — Keep each dependency with its consumer.
+- Why other approaches were rejected — Neither the browser nor the database uses the SDK.
+- Advantages — Predictable resolution.
+- Disadvantages — Requires explicit upgrades.
+- Trade-offs — Review SDK and transitive updates together.
+- Affected files — apps/server/package.json, package-lock.json
+- Verification method — npm ls and full verification.
+- Related decisions — DEC-023
+
+## DEC-025 · Verified Supabase sessions
+
+- Decision ID — DEC-025
+- Date — 2026-12-23
+- Agent — Codex
+- Development phase — 3
+- Status — Accepted
+- Problem — Avoid storing passwords or trusting user IDs.
+- Context — Supabase requires confirmation. Express already handles private requests.
+- Selected approach — Server-mediated PKCE signup followed by explicit login, getUser verification and local logout. Store access and refresh in Strict HttpOnly cookies. Refresh on demand with one retry.
+- Alternatives considered — Client-managed local storage or decoding JWTs offline without verification.
+- Why this approach was selected — Server cookie handling keeps both credentials outside browser JS. Verification checks current provider identity.
+- Why other approaches were rejected — Local storage increases script exposure and payload decoding proves nothing.
+- Advantages — One verified path and generic signup response.
+- Disadvantages — Network dependency and possible refresh races across tabs.
+- Trade-offs — Exact Origin checks and same-site HTTPS deployment required. JWT expiry still bounds access after logout.
+- Affected files — apps/server/src/auth/provider.ts and routes.ts, apps/web/src/lib/account.ts and account pages
+- Verification method — Separate mock provider and refresh tests from owner-performed reload, tab reopen, logout, access denial and return login checks. Track natural expiration separately in K17.
+- Related decisions — DEC-007, DEC-023
+
+## DEC-026 · Independent reusable evaluation credentials
+
+- Decision ID — DEC-026
+- Date — 2026-12-23
+- Agent — Codex
+- Development phase — 3
+- Status — Accepted
+- Problem — Support unattended evaluators without sharing user data.
+- Context — Identical profiles can belong to different runs.
+- Selected approach — Generate a fresh UUID and 32 random bytes with a distinct prefix per call. Store only a unique SHA-256 digest. Commit profile, reference point and token together for 24 hours. Revoke on logout.
+- Alternatives considered — Reusable profile IDs, plaintext tokens or single-use credentials.
+- Why this approach was selected — High randomness makes digest lookup practical and keeps a database read from directly revealing the bearer.
+- Why other approaches were rejected — Shared profiles leak state. Single-use breaks multi-request runs.
+- Advantages — Immediate revocation and no mailbox requirement.
+- Disadvantages — Stateful lookup and retention work.
+- Trade-offs — 24 hours allows extended runs while limiting replay. Separate 120 per minute issuance and 30 per minute auth limits bound abuse locally.
+- Affected files — apps/server/src/auth/tokens.ts, store.ts, routes.ts
+- Verification method — Issue twice, compare, update, replay and revoke. Simulate expiry.
+- Related decisions — DEC-007, DEC-006
+
+## DEC-027 · Common authenticated context
+
+- Decision ID — DEC-027
+- Date — 2026-12-23
+- Agent — Codex
+- Development phase — 3
+- Status — Accepted
+- Problem — Prevent forgery across HTTP and future MCP.
+- Context — Browser cookies, registered JWTs and evaluation credentials coexist.
+- Selected approach — authenticate defaults to bearer only. Validate one credential via one verifier and attach typed application identity to response locals. Explicit headers take precedence.
+- Alternatives considered — Route-specific parsing and fallback from a rejected JWT.
+- Why this approach was selected — Keeps ownership checks consistent.
+- Why other approaches were rejected — Fallback risks accepting the wrong identity.
+- Advantages — One reusable boundary.
+- Disadvantages — Every protected request performs verification.
+- Trade-offs — Lower complexity at the cost of provider and database calls.
+- Affected files — apps/server/src/auth/routes.ts, apps/server/src/app.ts
+- Verification method — Reject forged IDs, disabled accounts, invalid credentials and foreign origins.
+- Related decisions — DEC-025, DEC-026
+
+## DEC-028 · Restrict runtime and scope SQL transactions
+
+- Decision ID — DEC-028
+- Date — 2026-12-23
+- Agent — Codex
+- Development phase — 3
+- Status — Accepted
+- Problem — The existing owner bypasses RLS.
+- Context — Prisma has no implicit Supabase user context.
+- Selected approach — Add a NOLOGIN role in migration and provision login separately. Require restricted RUNTIME_DATABASE_URL and verify each new pool connection. Limit column grants. Use transaction-local subject, owner and digest settings plus explicit query predicates.
+- Alternatives considered — Owner connection with query filters alone or session-wide identity.
+- Why this approach was selected — RLS also protects queries missing owner filters. Local settings end on commit or rollback.
+- Why other approaches were rejected — Privileged sessions bypass policies and persistent settings could expose previous requests.
+- Advantages — No owner fallback. Existing catalogue unchanged.
+- Disadvantages — More transactions and separate credential management.
+- Trade-offs — A trusted backend must control SQL. A compromised login can set context itself.
+- Affected files — packages/database/src/client.ts, env.ts, catalogue.ts, identity migration, apps/server/src/auth/store.ts
+- Verification method — Check effective grants, two owners and same-PID reuse with scripts/verify-runtime.mjs.
+- Related decisions — DEC-016, DEC-019, DEC-027
+
+## DEC-029 · Identity and profile model
+
+- Decision ID — DEC-029
+- Date — 2026-12-23
+- Agent — Codex
+- Development phase — 3
+- Status — Accepted
+- Problem — Keep user preferences distinct from dish classifications.
+- Context — The UI needs one default address. Evaluators supply no street or coordinates and 39 budgets are missing.
+- Selected approach — Separate Preference enum and strict shared validators. One profile and one default address keyed by user UUID. Use INR 500 for omitted evaluation budget and simulated city means. Normalize known aliases and reject unknown allergens.
+- Alternatives considered — Reuse dish enum, silently drop unfamiliar allergens, random positions or multiple address records.
+- Why this approach was selected — Jain needs an extra flag and eggetarian can eat multiple dish types. Means are reproducible.
+- Why other approaches were rejected — Dropping allergy information loses safety constraints. Random locations make ETA checks unstable.
+- Advantages — Simple foreign keys and deterministic tests.
+- Disadvantages — Adding more addresses will need migration.
+- Trade-offs — Reject unsupported allergies until supported. Simulation cannot represent an actual doorstep.
+- Affected files — packages/shared/src/identity.ts, packages/database/prisma/schema.prisma, apps/server/src/auth/tokens.ts
+- Verification method — Check all preferences, aliases, field bounds and simulated addresses.
+- Related decisions — DEC-017, DEC-026
+
+## DEC-030 · Concurrent mapping and verification
+
+- Decision ID — DEC-030
+- Date — 2026-12-23
+- Agent — Codex
+- Development phase — 3
+- Status — Accepted
+- Problem — Avoid duplicate profiles and false evidence from mocks.
+- Context — First requests can overlap and live accounts need a human confirmation.
+- Selected approach — Use transaction advisory locks keyed by subject on mapping and owner on edits, plus unique subject. Run isolated provider, repository and browser simulations, rollback SQL tests and a separate live evaluation script.
+- Alternatives considered — Unserialized lookup then insert or live signup in CI.
+- Why this approach was selected — Locks serialize one owner and tests exercise real policies without mailing third parties.
+- Why other approaches were rejected — Racing inserts can fail and CI mail flows need credentials.
+- Advantages — Repeatable offline suite with distinct integration evidence.
+- Disadvantages — Extra SQL round trips and manual mailbox check.
+- Trade-offs — Live evaluation fixtures remain revoked until approved cleanup.
+- Affected files — apps/server/src/auth/store.ts, tests/identity.test.ts, scripts/verify-runtime.mjs, scripts/verify-identity.ps1
+- Verification method — Run npm verification, test:runtime and PowerShell check separately.
+- Related decisions — DEC-013, DEC-028

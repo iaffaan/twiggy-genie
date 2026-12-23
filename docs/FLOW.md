@@ -214,3 +214,58 @@ Root dev, typecheck, test and build generate and compile the database workspace 
 ### P2-002 / 2026-12-23 / Codex
 
 Changed packages/database/prisma.config.ts and the checkpoint records. No new functions. Previously client generation supplied a fixed offline URL. It now omits the datasource by default, with an optional shell setting for offline tools. Administrative commands retain migrationUrl. DEC-022 records the reason. Generation passed in npm.cmd run verify. No migration or seed was run for this checkpoint.
+
+## Phase 3 session · Codex · 2026-12-23
+
+Extended the Phase 2 HTTP route chain after the public probes and before the 404 handler. Added a shared identity contract, server-mediated sessions, evaluation credentials and profile forms. Split the previous database connection path. packages/database/src/catalogue.ts runCatalogue now constructs its own maintenance client. API requests including ping use the restricted pool. No catalogue writes. See [lifecycle diagrams](AUTHENTICATION.md) and [migration](DATABASE.md).
+
+```mermaid
+sequenceDiagram
+  participant C as Browser or evaluator
+  participant R as identityRoutes
+  participant V as authenticate
+  participant D as store
+  C->>R: GET or PATCH profile
+  R->>V: Credentials
+  alt Evaluation bearer
+    V->>D: evaluation with digest
+  else JWT
+    V->>V: provider.verify via Supabase getUser
+    V->>D: registered with verified subject
+  end
+  D-->>V: Active application owner or null
+  V-->>R: res.locals.user or 401
+  R->>D: profile with owner and optional validated patch
+  D->>D: Transaction scope, RLS and owner predicates
+  D-->>R: Allowlisted profile
+  R-->>C: Private JSON response
+```
+
+Server paths below start at apps/server/src/auth, web paths at apps/web/src and database paths at packages/database/src.
+
+| Function and file | Purpose and inputs | Output | Caller and calls | Effects | Errors |
+| --- | --- | --- | --- | --- | --- |
+| web components/credentials-form.tsx CredentialsForm.submit | Validate email and password for signup or login | UI state | account signup and login pages call shared schema and lib/account.ts call | POST with credentials, inbox notice or navigation | feedback shows safe message |
+| web lib/account.ts call, profile | Send path, method and optional JSON or profile patch | Response or parsed profile | forms and app/(account)/profile/page.tsx ProfilePage call fetch and profileResponseSchema.parse | A 401 triggers one shared refresh and retry for profile | AccountError on network or HTTP failure |
+| web app/(account)/profile/page.tsx ProfilePage, save, logout | Load on mount, validate form and end session | Private form or redirect | useEffect and buttons call profileSchema, profile, call | No profile in static markup, PATCH or logout POST | Expired sessions redirect, other errors show feedback |
+| routes.ts identityRoutes, limit | Mount config and optional services | Router | app.ts createApp calls rateLimit, schemas, provider, authenticate, store | Set no-store, enforce Origin, write and clear cookies | fail maps validation, forbidden and throttle responses |
+| provider.ts auth, session, provider.signup and login | Translate credentials and configured origin to SDK calls | Session fields, confirmation, limit, rejection or null | auth routes call createClient, signUp or signInWithPassword | Supabase manages passwords and confirmation | Generic errors, no provider details returned |
+| provider.ts provider.refresh, verify, logout | Use refresh cookie or access credential | Session, confirmed subject or success flag | routes call refreshSession, getUser and admin.signOut with local scope | Provider requests only, no privileged key | Null, false or sanitized request failure |
+| routes.ts bearer, cookies, authenticate | Resolve one header or allowed cookie | Typed owner in locals | protect calls provider.verify then store.registered, or digest then store.evaluation | Credential verification before next | unauthorized returns 401 without fallback |
+| tokens.ts newToken, digest, eligible, usable | Generate credential, hash string or check record timestamps and status | String or boolean | issuance, middleware and store call randomBytes, createHash or Date.now | Randomness and clock reads | Invalid status fails closed |
+| database env.ts setting, connection, poolOptions and client.ts checkRole | Read shell then root file, validate target and actual role | Settings and connection gate | database and PrismaPg onConnect call pg metadata query | Lazy restricted pool | No administrative fallback |
+| store.ts owner, tokenContext, location | Scope transaction by UUID or digest and map city | SQL completion or simulated location | store methods use set_config locally and centres | No session-wide identity | SQL failure rolls back |
+| store.ts issue | Save validated profile, digest and expiry | Promise of completion | POST /api/eval/token calls randomUUID, owner, tokenContext and location | One transaction inserts user, profile, address and token in order, then route returns raw value | Unique conflict aborts all inserts |
+| store.ts registered | Resolve verified subject | Identity or null | login, refresh, signup with session and middleware call set_config, advisory lock, findUnique and eligible | Create user and empty profile once on first access | Disabled user rejected |
+| store.ts evaluation, revoke | Resolve or invalidate hash | Identity, null or completion | middleware and logout call tokenContext, findUnique, usable, owner, eligible and updateMany | Read matching credential or timestamp revocation | Expired or revoked credentials rejected |
+| store.ts profile | Read or edit by verified identity and optional patch | Parsed view, city error or null | GET and PATCH call owner, findUnique, location, address create or update, profile update and profileResponseSchema | Transaction locks edits and computes completion from merged fields | Missing owner rejected, conflicting city returns 400, rollback on failure |
+| server apps/server/src/app.ts handleError | Handle rejected async route or parser error | JSON error | Express calls sendError | Method, status and duration logged on finish | 400, 413 or generic 500 |
+| scripts/verify-runtime.mjs verifyRuntime and scripts/verify-identity.ps1 Invoke-TwiggyCheck | Check restricted database and local HTTP with synthetic owners | Pass or failure status | Separate operator commands call pg or Invoke-RestMethod | Rollback SQL fixtures, revoke HTTP tokens | Suppress driver and credential details |
+
+Session verification separates mocked services from hosted checks in [testing](TESTING.md).
+
+### Registered browser journey reviewed on 2026-12-23
+
+After CredentialsForm.submit succeeds, router.replace opens /profile. ProfilePage calls profile on mount, including reload and tab reopen. The browser sends the API cookies. authenticate verifies the access credential and store.registered resolves the same subject to its existing UUID. ProfilePage.save sends a validated PATCH. store.profile commits address and preference edits together.
+
+ProfilePage.logout calls POST /api/auth/logout. The route clears both cookies at their original paths and requests local sign-out. The browser returns to /login. A subsequent protected load without a session fails its refresh attempt and redirects. Signing in again resolves the saved profile by the verified subject. The owner checked persistence, sign-out, access denial and return login. Live expiry remains untested.
