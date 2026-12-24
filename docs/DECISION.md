@@ -921,3 +921,143 @@ Append every meaningful technology, library choice or installation, algorithm, a
 - Affected files — docs/CART.md, docs/FLOW.md, docs/HANDOFF.md, packages/commerce/src/cart/pricing.ts
 - Verification method — Code review and contract documentation check; enforce in Phase 5B placement tests.
 - Related decisions — DEC-005, DEC-040
+
+## DEC-047 · Serialize profile, cart and checkout
+
+- Decision ID — DEC-047
+- Date — 2026-12-24
+- Agent — Codex
+- Development phase — 5B
+- Status — Accepted
+- Problem — A cart could use a stale middleware profile or mix a version with different lines.
+- Context — Antigravity serialized cart mutations on lock 2 and profile changes on 1. Reads could span commits.
+- Selected approach — Take 1 then 2 per owner under READ COMMITTED and reload the profile inside that transaction. Share the transaction adapter across checkout and cart. Check restaurant membership and every proposed line, including unrecognized stored exclusions.
+- Alternatives considered — Separate reads, nested transactions, version alone.
+- Why this approach was selected — Readers see completed preceding writes and the same safety checks apply throughout.
+- Why other approaches were rejected — Cart versions cannot detect profile changes. Separate commits can leave partial results.
+- Advantages — An ordered wait protects safety decisions and prevents reversed lock ordering.
+- Disadvantages — Reads for one owner may queue.
+- Trade-offs — Keep stale reductions and removals available for recovery. Reject incompatible additions or substitutions before writing.
+- Affected files — packages/commerce/src/cart and checkout/transaction.ts
+- Verification method — Run cart races, profile changes, mixed restaurant and exclusion fixtures.
+- Related decisions — DEC-040, DEC-042, DEC-044
+
+## DEC-048 · Bind short-lived previews to current state
+
+- Decision ID — DEC-048
+- Date — 2026-12-24
+- Agent — Codex
+- Development phase — 5B
+- Status — Accepted
+- Problem — Old approvals can refer to stale prices, destinations or restrictions.
+- Context — Cart eligibility only permits a review.
+- Selected approach — Generate 32 random bytes with Node crypto and store only SHA-256. Bind owner, cart and version, validated summary, restrictions and profile and address digests including revisions. A newer preview invalidates earlier ones. Default lifetime is five minutes.
+- Alternatives considered — Signed standalone tokens, multiple active previews, permanent IDs.
+- Why this approach was selected — Server state permits replacement, revocation and one successful use.
+- Why other approaches were rejected — A standalone token still requires a spent register. Long windows increase stale review risk.
+- Advantages — A short configurable window and exact deadline keep approval tied to displayed terms.
+- Disadvantages — A second tab may invalidate the first. Even an incidental profile edit can require review.
+- Trade-offs — Minimize private data in previews at the cost of conservative rechecks.
+- Affected files — packages/shared/src/checkout.ts and packages/commerce/src/checkout/preview.ts and service.ts
+- Verification method — Exercise exact deadline, changed inputs, concurrent previews, hidden owners and invalidation.
+- Related decisions — DEC-046, DEC-047
+
+## DEC-049 · Host consent and separate high-value challenge
+
+- Decision ID — DEC-049
+- Date — 2026-12-24
+- Agent — Codex
+- Development phase — 5B
+- Status — Accepted
+- Problem — An agent can fabricate an approval flag.
+- Context — Ordinary external placement must accept the current confirmation alone. Totals above INR 2000 need an extra action.
+- Selected approach — Treat ordinary submission as host-asserted consent. For higher totals, confirm once then require a separate random challenge, exact total and fresh matching Supabase login from a registered cookie session. Complete provider calls before opening the transaction.
+- Alternatives considered — Model Boolean, duplicate placement calls, compulsory extra ordinary endpoint.
+- Why this approach was selected — The challenge is per preview, owner and deadline. Trusted account verification provides independent evidence of credential control.
+- Why other approaches were rejected — Retries cannot supply human intent. An extra ordinary endpoint breaks the required contract.
+- Advantages — No evaluation bypass and no new credentials retained.
+- Disadvantages — External bearer-only high-value purchases remain blocked.
+- Trade-offs — Future trusted UI must display the current summary and gather real consent. Server cannot attest to a click.
+- Affected files — apps/server/src/orders.ts and packages/commerce/src/checkout/service.ts
+- Verification method — Test 1999, 2000, 2001 and 2176, proof binding and replay, mock the provider, exercise live evaluation denial.
+- Related decisions — DEC-046, DEC-048
+
+## DEC-050 · Durable replay and retention for K21
+
+- Decision ID — DEC-050
+- Date — 2026-12-24
+- Agent — Codex
+- Development phase — 5B
+- Status — Accepted
+- Problem — Lost responses could double an ADD.
+- Context — Clients can already use expectedVersion. Optional keys preserve compatibility.
+- Selected approach — Store a unique owner, operation and key digest with a canonical payload fingerprint and parsed success in the mutation transaction. Check before version and consumption. Expire replay after configurable 86400 seconds and refuse reuse of expired keys.
+- Alternatives considered — An in-memory cache, a required key or deleting expired rows immediately.
+- Why this approach was selected — Database results survive restarts and serialize under the same lock.
+- Why other approaches were rejected — Memory loses retries across processes. Removing keys can replay old ADD actions.
+- Advantages — No raw credentials in replay and no new service dependency.
+- Disadvantages — Expired results occupy storage until a retention job is separately approved.
+- Trade-offs — Unkeyed ADD still needs expectedVersion to protect lost responses.
+- Affected files — packages/commerce/src/checkout/transaction.ts, cart/service.ts and apps/server/src/cart.ts
+- Verification method — Concurrent ADD, changed input, new service instance, alternate process, scoped operations and expired-key tests.
+- Related decisions — DEC-042, DEC-047
+
+## DEC-051 · One atomic purchase with frozen receipts
+
+- Decision ID — DEC-051
+- Date — 2026-12-24
+- Agent — Codex
+- Development phase — 5B
+- Status — Accepted
+- Problem — A failed placement could consume a preview, partially clear a cart or leave duplicate purchases.
+- Context — The catalogue can change after checkout.
+- Selected approach — Conditionally consume, create a purchase with private address, immutable original prices, line metadata and one PLACED event, clear items, reset order-specific rules and save optional replay in the same transaction. Retain cart identity, increment version once.
+- Alternatives considered — Multiple commits or reconstructing history from live joins.
+- Why this approach was selected — Any exception rolls back all operations. The insert policy checks consumption before purchase.
+- Why other approaches were rejected — Partial commits need compensation. Prices and names can drift.
+- Advantages — Receipt totals and dietary information survive catalogue changes.
+- Disadvantages — Copies address and item data under owner RLS.
+- Trade-offs — Store only the needed destination and display a limited projection. Clear temporary restrictions only after success.
+- Affected files — packages/commerce/src/checkout/service.ts and packages/database/prisma/schema.prisma
+- Verification method — Inject errors after order, lines, event, clearing and replay. Compare receipt after fixture changes.
+- Related decisions — DEC-041, DEC-048, DEC-050
+
+## DEC-052 · Database enforcement and isolated verification
+
+- Decision ID — DEC-052
+- Date — 2026-12-24
+- Agent — Codex
+- Development phase — 5B
+- Status — Accepted
+- Problem — Application mistakes must not grant cross-owner access or duplicate orders.
+- Context — The hosted runtime has no table ownership or RLS bypass.
+- Selected approach — Add five protected tables. Use unique preview and cart-version keys, composite purchase reference, numeric checks, parent ownership and preview-only column updates. Use existing Prisma, pg, Node, Vitest, Supertest and Supabase libraries.
+- Alternatives considered — Service role, application-only checks or an external queue.
+- Why this approach was selected — Database constraints protect even concurrent application instances and require no added packages.
+- Why other approaches were rejected — A broad role weakens isolation and a queue introduces a second commit boundary.
+- Advantages — Rollback-only runtime fixtures can verify privileges without changing real orders.
+- Disadvantages — New lifecycle transitions will require reviewed grants. The trusted backend sets the local identity.
+- Trade-offs — The database enforces structural constraints. Provider verification and human interaction remain application and host responsibilities.
+- Affected files — packages/database/prisma/migrations/20261224000300_checkout, packages/database/src/client.ts, scripts/runtime-checkout.mjs, tests/checkout.test.ts
+- Verification method — Check restricted role, denied SQL states, pooled cleanup and duplicate uniqueness. Compare live synthetic row counts.
+- Related decisions — DEC-043, DEC-049, DEC-051
+
+## DEC-053 · Require an external approval design in Phase 6
+
+- Decision ID — DEC-053
+- Date — 2026-12-24
+- Agent — Codex
+- Development phase — 5B
+- Status — Accepted
+- Problem — A bearer-only MCP host cannot complete the registered high-value challenge.
+- Context — The owner verified that ordinary placement at INR 2176 is denied. This supplies no positive evidence of additional human approval.
+- Selected approach — Make compatible external approval a Phase 6 design and test requirement. Leave the protocol open. Preserve ordinary preview_order and place_order and require a separate trusted action bound to the owner, preview, amount and expiry for high totals.
+- Alternatives considered — Send credentials through a tool, interpret repeated calls as approval or exempt evaluation identities.
+- Why this approach was selected — The current backend can keep blocking unsupported purchases while external hosts retain ordinary checkout.
+- Why other approaches were rejected — Credentials must stay outside model inputs. A retry or evaluator exception supplies no independent consent.
+- Advantages — Defines what integration tests must demonstrate before supporting high-value external placement.
+- Disadvantages — External bearer-only clients remain unable to complete the extra step today.
+- Trade-offs — Integration requires a trusted user interaction and a safe way to resume the same preview.
+- Affected files — docs/CHECKOUT.md, docs/DEVELOPMENT_PLAN.md and docs/SECURITY.md
+- Verification method — Phase 6 must test a real host, stale or foreign previews, duplicate attempts, compatibility and safe refusal without proof. No transport implemented in Phase 5B.
+- Related decisions — DEC-049, DEC-052

@@ -69,3 +69,11 @@ Recovered P4-002 (commit `8ebbef6`). Added `carts` and `cart_items` models and d
 ## P5A-002 · 2026-12-24 · Antigravity · Git checkpoint
 
 Completed final review, verified the hosted `20261224000200_carts` checksum match (`94f3c82ea141c0ec5061898253dd6b075b4a9d94271f9e37b9e9105229e3fe5b`), documented owner-performed manual cart verification separately from automated/agent tests, clarified `checkoutEligible` as preview-only (`DEC-046`) and recorded the Phase 5B boundary requirements. Committed and pushed to `main`. No Phase 5B code, migrations or seeds added.
+
+## P5B-001 · 2026-12-24 · Codex
+
+Extended Antigravity's P5A-002 cart with ordered profile and cart locks, full proposed-line checks and optional durable retries. Added [checkout](CHECKOUT.md), expiring previews, high-value challenge and reauthentication, atomic simulated placement, initial events and immutable receipts. Added one restricted migration, shared schemas, tests, runtime and live verification scripts. No new dependencies, payments or lifecycle routes. See [verification](TESTING.md).
+
+## P5B-002 · 2026-12-24 · Codex
+
+Recorded the owner's manual checkout experience separately from automated and hosted verification. Reviewed confirmation binding, high-value refusal, atomicity, RLS and durable replay. Documented K21 scope and remaining unkeyed behavior. Added a beginner [walkthrough](WALKTHROUGH.md), Phase 5C recovery notes and the Phase 6 external approval design requirement in DEC-053. Preserved Antigravity's cart history and the P5B-001 evidence. No application or migration behavior changed during finalization.

@@ -1,5 +1,7 @@
+import { current, replay } from "../checkout/transaction.js";
 import {
   addCartItemSchema,
+  cartResponseSchema,
   cartDishIdParamSchema,
   cartVersionOnlySchema,
   replaceCartItemSchema,
@@ -8,7 +10,7 @@ import {
   type Profile,
 } from "@twiggy/shared";
 import { baseline, type Policy } from "../policy.js";
-import { assertProposedBudget, buildCartResponse } from "./pricing.js";
+import { assertProposedCart, buildCartResponse } from "./pricing.js";
 import { prismaCartStore, type CartStore, type CartTx } from "./repository.js";
 import {
   CartError,
@@ -108,9 +110,34 @@ function assertSameRestaurant(
 }
 
 export function createCartService(store: CartStore = prismaCartStore, policy: Policy = baseline) {
+  function mutate(
+    initial: Profile,
+    op: string,
+    key: string | undefined,
+    request: object,
+    run: (tx: CartTx, profile: Profile) => Promise<CartResponse>,
+  ) {
+    return store.transact(initial.id, { mutate: true }, async (tx) => {
+      if (!tx.db) {
+        if (key !== undefined) throw new Error("Durable cart storage required");
+        return run(tx, initial);
+      }
+      const { profile } = await current(tx.db, initial);
+      return replay(
+        tx.db,
+        profile.id,
+        op,
+        key,
+        request,
+        (x) => cartResponseSchema.parse(x),
+        () => run(tx, profile),
+      );
+    });
+  }
   return {
-    async getCart(profile: Profile): Promise<CartResponse> {
-      return store.transact(profile.id, { mutate: false }, async (tx) => {
+    async getCart(initial: Profile): Promise<CartResponse> {
+      return store.transact(initial.id, { mutate: false }, async (tx) => {
+        const profile = tx.db ? (await current(tx.db, initial)).profile : initial;
         const cart = await tx.getOrCreateCart(profile.id);
         const items = await tx.listItems(cart.id);
         const rules = effectiveCartRestrictions(profile, cart);
@@ -118,13 +145,13 @@ export function createCartService(store: CartStore = prismaCartStore, policy: Po
       });
     },
 
-    async addItem(profile: Profile, input: unknown): Promise<CartResponse> {
+    async addItem(profile: Profile, input: unknown, key?: string): Promise<CartResponse> {
       const parsed = addCartItemSchema.safeParse(input);
       if (!parsed.success) throw mapValidationIssue(parsed.error);
       const req = parsed.data;
-      validateProfileForCartMutation(profile);
 
-      return store.transact(profile.id, { mutate: true }, async (tx) => {
+      return mutate(profile, "add", key, req, async (tx, profile) => {
+        validateProfileForCartMutation(profile);
         let cart = await tx.getOrCreateCart(profile.id);
         assertExpectedVersion(cart, req.expectedVersion);
 
@@ -164,7 +191,7 @@ export function createCartService(store: CartStore = prismaCartStore, policy: Po
           dishesMap,
           verified.restaurant,
         );
-        assertProposedBudget(preview.total, rules.explicitBudget);
+        assertProposedCart(preview, rules.explicitBudget);
 
         await tx.upsertItem(cart.id, req.dishId, nextQty);
         cart = await tx.updateCart(cart.id, {
@@ -182,6 +209,7 @@ export function createCartService(store: CartStore = prismaCartStore, policy: Po
       profile: Profile,
       dishIdParam: unknown,
       input: unknown,
+      key?: string,
     ): Promise<CartResponse> {
       const idParsed = cartDishIdParamSchema.safeParse({ dishId: dishIdParam });
       if (!idParsed.success) {
@@ -193,7 +221,7 @@ export function createCartService(store: CartStore = prismaCartStore, policy: Po
       const req = parsed.data;
       const targetQty = validatePositiveQuantity(req.quantity);
 
-      return store.transact(profile.id, { mutate: true }, async (tx) => {
+      return mutate(profile, "set", key, { dishId, ...req }, async (tx, profile) => {
         let cart = await tx.getOrCreateCart(profile.id);
         assertExpectedVersion(cart, req.expectedVersion);
 
@@ -246,7 +274,7 @@ export function createCartService(store: CartStore = prismaCartStore, policy: Po
           restaurant,
         );
         if (targetQty > existing.quantity) {
-          assertProposedBudget(preview.total, rules.explicitBudget);
+          assertProposedCart(preview, rules.explicitBudget);
         }
 
         await tx.updateItemQuantity(cart.id, dishId, targetQty);
@@ -259,6 +287,7 @@ export function createCartService(store: CartStore = prismaCartStore, policy: Po
       profile: Profile,
       dishIdParam: unknown,
       input: unknown = {},
+      key?: string,
     ): Promise<CartResponse> {
       const idParsed = cartDishIdParamSchema.safeParse({ dishId: dishIdParam });
       if (!idParsed.success) {
@@ -268,7 +297,7 @@ export function createCartService(store: CartStore = prismaCartStore, policy: Po
       if (!parsed.success) throw mapValidationIssue(parsed.error);
       const { dishId } = idParsed.data;
 
-      return store.transact(profile.id, { mutate: true }, async (tx) => {
+      return mutate(profile, "remove", key, { dishId, ...parsed.data }, async (tx, profile) => {
         let cart = await tx.getOrCreateCart(profile.id);
         assertExpectedVersion(cart, parsed.data.expectedVersion);
 
@@ -292,6 +321,7 @@ export function createCartService(store: CartStore = prismaCartStore, policy: Po
       profile: Profile,
       dishIdParam: unknown,
       input: unknown,
+      key?: string,
     ): Promise<CartResponse> {
       const idParsed = cartDishIdParamSchema.safeParse({ dishId: dishIdParam });
       if (!idParsed.success) {
@@ -301,9 +331,9 @@ export function createCartService(store: CartStore = prismaCartStore, policy: Po
       if (!parsed.success) throw mapValidationIssue(parsed.error);
       const originalDishId = idParsed.data.dishId;
       const req = parsed.data;
-      validateProfileForCartMutation(profile);
 
-      return store.transact(profile.id, { mutate: true }, async (tx) => {
+      return mutate(profile, "replace", key, { originalDishId, ...req }, async (tx, profile) => {
+        validateProfileForCartMutation(profile);
         let cart = await tx.getOrCreateCart(profile.id);
         assertExpectedVersion(cart, req.expectedVersion);
 
@@ -369,7 +399,7 @@ export function createCartService(store: CartStore = prismaCartStore, policy: Po
             dishesMap,
             verified.restaurant,
           );
-          assertProposedBudget(preview.total, rules.explicitBudget);
+          assertProposedCart(preview, rules.explicitBudget);
           cart = await tx.updateCart(cart.id, {
             version: cart.version + 1,
             explicit_budget: rules.explicitBudget,
@@ -424,7 +454,7 @@ export function createCartService(store: CartStore = prismaCartStore, policy: Po
           dishesMap,
           verified.restaurant,
         );
-        assertProposedBudget(preview.total, rules.explicitBudget);
+        assertProposedCart(preview, rules.explicitBudget);
 
         if (remainingOriginalQty === 0) {
           await tx.deleteItem(cart.id, originalDishId);
@@ -444,11 +474,11 @@ export function createCartService(store: CartStore = prismaCartStore, policy: Po
       });
     },
 
-    async clearCart(profile: Profile, input: unknown = {}): Promise<CartResponse> {
+    async clearCart(profile: Profile, input: unknown = {}, key?: string): Promise<CartResponse> {
       const parsed = cartVersionOnlySchema.safeParse(input);
       if (!parsed.success) throw mapValidationIssue(parsed.error);
 
-      return store.transact(profile.id, { mutate: true }, async (tx) => {
+      return mutate(profile, "clear", key, parsed.data, async (tx, profile) => {
         let cart = await tx.getOrCreateCart(profile.id);
         assertExpectedVersion(cart, parsed.data.expectedVersion);
 

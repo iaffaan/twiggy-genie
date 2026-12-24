@@ -61,3 +61,24 @@ Note: `checkoutEligible: true` only means the cart is ready to enter **checkout 
 ### Owner-performed manual cart verification (2026-12-24)
 
 With a Bengaluru vegetarian peanut-allergic evaluation profile (default budget ₹500), the project owner manually verified adding `D0618` (₹272, v1), setting quantity to 2 (₹544, v2, `exceedsDefaultBudget: true`), setting quantity to 8 (₹2,176, v3, `requiresHighValueApproval: true`), rejecting cross-restaurant `D1815` (`CART_RESTAURANT_CONFLICT`) with state unchanged, clearing the cart (₹0, v4, `checkoutEligible: false`), and rejecting `D0010` (`ALLERGEN_CONFLICT`) and `D0002` (`DIET_RESTRICTED`).
+
+## Phase 5B · review and simulated checkout
+
+Start the built API and run [the checkout verification](TESTING.md) only when a new synthetic purchase is intended. Review the delivery summary, quantity, price, ETA and warnings from POST /api/orders/preview. For the sample evaluation cart, D0618 at one serving costs ₹272. The script simulates the host accepting that review, sends the confirmation to POST /api/orders, checks the protected receipt and verifies the empty version-2 cart. It also changes the quantity and allergy after separate previews and verifies refusal.
+
+Eight servings total ₹2,176. Ordinary consent can start the challenge but an evaluation bearer cannot approve it. The positive registered path uses a mocked provider in tests. No new human approval or real payment occurred. A future trusted UI must collect both decisions without exposing reauthentication credentials to the agent.
+
+## P5B-002 · What the owner verified in PowerShell
+
+The owner used a Bengaluru vegetarian evaluation profile excluding peanuts, with a ₹500 default budget. One D0618 cost ₹272. The version-1 preview returned a 43-character confirmation ID. Missing confirmation was rejected. The confirmed simulated order reached PLACED once. Reusing the ID failed and the version-2 cart was empty and ineligible for preview. Adding the dish again produced version 3. Changing to two servings produced version 4 and invalidated the previous review. Eight servings produced version 5 at ₹2,176. The server refused placement without the additional approval. See [the owner's recorded observations](TESTING.md) for the exact error codes.
+
+### Why these protections work
+
+1. **Backend authority.** The server generates a random ID and keeps a digest linked to the owner and the reviewed details. A client or AI cannot authorize a purchase by inventing a price or sending an approval flag.
+2. **Expiry.** A restaurant can close or prices can change. After five minutes by default, the customer needs a fresh review. The server also checks the current conditions before that deadline.
+3. **Single use.** Once placement commits, the ID is spent. A double-click cannot turn the same review into two purchases.
+4. **Cart versions.** A review of one serving at version 3 no longer describes two servings at version 4. The server checks the version even if later edits restore the same items.
+5. **Transactions.** Saving the purchase, its items and first event, spending the confirmation and emptying the cart must succeed together. A failed write rolls all of them back.
+6. **Additional approval.** A total above ₹2,000 requires a separate decision about that exact amount. Repeating the first request cannot complete this step. A trusted registered session must verify the account again.
+7. **Idempotency.** If the network loses a successful response, retrying with the same key and request returns the stored result. Without a key, adding a serving again can mean another serving. Supply the original expectedVersion for that retry.
+8. **Concurrent requests.** The database makes requests for the same owner wait in a consistent order. The next request sees the first one's committed changes. Unique purchase references also prevent two orders for one preview or cart version.

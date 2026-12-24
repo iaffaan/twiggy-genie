@@ -190,7 +190,7 @@ export function checkDishSafety(
   profile: Profile,
   rules: CartRestrictions,
 ): { eligible: boolean; reasons: CartItemReason[] } {
-  if (!dish || !restaurant) {
+  if (!dish || !restaurant || dish.restaurant_id !== restaurant.id) {
     return { eligible: false, reasons: ["ITEM_UNAVAILABLE"] };
   }
   const reasons: CartItemReason[] = [];
@@ -208,6 +208,7 @@ export function checkDishSafety(
     reasons.push("DIET_RESTRICTED");
   }
   const hasUnknownMetadata =
+    [...rules.excluded].some((raw) => !normalizeAllergenSafe(raw)) ||
     !Array.isArray(dish.allergens) ||
     !Number.isSafeInteger(dish.price) ||
     dish.price < 0 ||

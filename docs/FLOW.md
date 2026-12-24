@@ -390,3 +390,49 @@ Paths under `packages/commerce/src/cart` unless qualified.
 ### P5A-002 final review · 2026-12-24 · Antigravity
 
 No execution paths changed during finalization. Reviewed transaction boundaries (`twiggy.owner` local scope + `pg_advisory_xact_lock(owner, 2)`), monotonic cart versioning, atomic replacement rollback/merging, concurrent mutation serialization, dietary/allergen guardrails (including unknown-metadata fail-closed behavior), explicit budget persistence (`Math.min`), cross-user isolation, least-privilege grants, stale cross-city handling, checked integer INR math and error sanitization. Confirmed `checkoutEligible` indicates eligibility to proceed to **checkout preview only** — never authorization to place an order (`DEC-046`). See owner-performed manual verification and migration checksum match in [TESTING.md](TESTING.md).
+
+## P5B · 2026-12-24 · Codex
+
+See the [checkout contract and transaction sequence](CHECKOUT.md). All paths in the following table are relative to packages/commerce/src unless qualified. Errors leave the transaction callback and cause Prisma to roll back. The API never logs request bodies.
+
+```mermaid
+flowchart TD
+  Auth[authenticate] --> Handler[orderRoutes]
+  Handler --> Preview[preview]
+  Handler --> Confirm[confirm]
+  Handler --> Reauth[Supabase login and subject verification]
+  Reauth --> Approve[approve]
+  Handler --> Place[place]
+  Handler --> Receipt[receipt]
+  Preview & Confirm & Approve & Place & Receipt --> Locks[locked with local owner]
+  Locks --> Replay{Already placed with same key?}
+  Replay -->|Yes| Result[Stored response]
+  Replay -->|Placement miss| Resolve[resolve and snapshot]
+  Resolve --> CAS[Conditional consumption]
+  CAS --> Buy[purchase and reset cart]
+  Buy --> Save[Save optional replay and commit]
+  Locks --> Read[Receipt reads stored lines]
+  Locks --> Other[Preview creation or challenge transitions]
+  Other --> Check[Reload and validate before write]
+```
+
+| Function | Purpose and parameters | Returns | Caller and calls | I/O and other effects | Possible errors |
+|---|---|---|---|---|---|
+| apps/server/src/orders.ts · orderRoutes, safe | Register authenticated handlers with config, services and checkout instance | Express router and wrapped handlers | apps/server/src/app.ts createApp mounts after identityRoutes. Calls authenticate and checkout methods | Cookie writes pass origin check, response is no-store. Approval rate limited | Reject query input, map CartError to code and safe message. Unknown failures go to handleError |
+| checkout/transaction.ts · locked, current | Serialize work for owner and reload current user | Callback result, profile, subject and revision timestamps | Checkout and cart/repository.ts prismaCartStore.transact call database and tx.user.findUnique | Local owner, locks 1 then 2, read committed. Callback success commits once | Missing or inactive account, lock timeout or write failure aborts |
+| cart/service.ts · mutate, hydrate | Parse mutation, recheck profile and fill lines using live catalogue | Cart response | Cart methods call current, replay, makeTxAdapter, buildCartResponse and cart/pricing.ts assertProposedCart | Successful material changes increment version | Guard every proposed line on add, increase or replacement. Allow stale removal |
+| checkout/transaction.ts · replay, digest, seconds | Normalize parsed payload, operation and optional owner key, bound TTL and hash inputs | Original typed success or callback result | mutate and place call findUnique before version or consumption checks and create after work | Successful response stored atomically, including no-op success | 400 malformed key, 409 expired or changed request. No written result after rollback |
+| checkout/preview.ts · snapshot, display | Validate owner, cart, optional version and prior binding. Project typed summary with deadline and secret | State for the transaction or public preview | preview and resolve call current, makeTxAdapter, effectiveCartRestrictions, buildCartResponse and assertProposedCart | Reads scoped catalogue, compares revisions, restrictions and summary | Empty, unsafe, stale or incomplete state fails before purchase |
+| checkout/service.ts · checkout, preview, secret | Accept identity and optional expectedCartVersion. Use server clock and cryptographic randomness | Expiring summary | orderRoutes calls preview, then snapshot and display | Invalidate older pending previews and create one digest in the same transaction | Invalid fields or failed save leave earlier state intact |
+| checkout/service.ts · confirmation, resolve | Parse strict input, find by digest and owner, check lifetime twice and revalidate | Preview, live state, current time and conditional update filter | confirm, approve and place call snapshot | No state transition yet | Invalid, consumed, replaced, expired or changed previews stop here |
+| checkout/service.ts · confirm, approve | Record first high-value consent, then match amount, challenge digest and trusted subject | Challenge, then APPROVED | orderRoutes runs provider.login, verify and logout before approve. Each method calls resolve | Conditional one-time updates, no extension | Repeated transitions, mismatched subject or evidence denied |
+| checkout/service.ts · place, purchase | Accept identity, confirmation and optional key | Frozen receipt | place calls replay, resolve, orderPreview.updateMany and purchase. Uses order.create, orderItem.createMany and orderEvent.create | Consume, save PLACED, call deleteAllItems and updateCart, reset temporary restrictions and increment version | Missing extra approval, wrong delete count or any write failure rolls everything back |
+| checkout/service.ts · receipt | Project order UUID for one owner | Original receipt | GET calls receipt, order.findUnique and receiptSchema.parse | Reads snapshots sorted by dish ID, omits street and coordinates | Missing, foreign and invalid IDs share 404 |
+
+### Session-specific changes
+
+Codex reviewed Antigravity's P5A-002 version checks, rollback, lock 2 and cart policies. The earlier GET could combine a version and rows from separate commits. Middleware profile data could age before the cart lock. Shared ordered locks and a fresh profile now cover both reads and mutations. The safety check rejects mismatched restaurants, unknown restrictions and changes that invalidate another line. Reused the existing price, ETA, replacement and ownership logic. Added shared checkout contracts, a restricted additive migration, HTTP handlers, service and transaction modules, isolated failure tests, hosted runtime probes and a PowerShell verification entry point. DEC-047 through DEC-052 explain why.
+
+### P5B-002 final review · 2026-12-24 · Codex
+
+Execution paths are unchanged. Reviewed orderRoutes, checkout.resolve, confirm, approve, place, purchase, receipt and the shared locked and replay helpers against the migration and [verification evidence](TESTING.md). The owner exercised the rejection paths and ordinary placement independently. The Phase 6 external approval requirement remains a design task.

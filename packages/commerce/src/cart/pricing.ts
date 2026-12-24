@@ -258,3 +258,14 @@ export function assertProposedBudget(total: number, explicitBudget: number | nul
     );
   }
 }
+
+export function assertProposedCart(value: CartResponse, explicitBudget: number | null) {
+  const reason = value.items.find((i) => !i.eligible)?.reasons[0];
+  if (reason)
+    throw new CartError(
+      422,
+      reason === "ITEM_UNAVAILABLE" ? "DISH_UNAVAILABLE" : reason,
+      "Review unavailable or restricted items in your cart.",
+    );
+  assertProposedBudget(value.total, explicitBudget);
+}

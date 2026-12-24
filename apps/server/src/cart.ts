@@ -87,7 +87,7 @@ export function cartRoutes(services?: Services, cartService: CartService = creat
     const profile = await requireProfile(res);
     if (!profile) return;
     try {
-      res.json(await cartService.addItem(profile, req.body));
+      res.json(await cartService.addItem(profile, req.body, req.get("Idempotency-Key")));
     } catch (error) {
       sendCartError(res, error);
     }
@@ -101,7 +101,9 @@ export function cartRoutes(services?: Services, cartService: CartService = creat
       if (!profile) return;
       try {
         const dishId = typeof req.params.dishId === "string" ? req.params.dishId : "";
-        res.json(await cartService.setItemQuantity(profile, dishId, req.body));
+        res.json(
+          await cartService.setItemQuantity(profile, dishId, req.body, req.get("Idempotency-Key")),
+        );
       } catch (error) {
         sendCartError(res, error);
       }
@@ -117,7 +119,9 @@ export function cartRoutes(services?: Services, cartService: CartService = creat
       try {
         const dishId = typeof req.params.dishId === "string" ? req.params.dishId : "";
         const version = parseExpectedVersion(req);
-        res.json(await cartService.removeItem(profile, dishId, version));
+        res.json(
+          await cartService.removeItem(profile, dishId, version, req.get("Idempotency-Key")),
+        );
       } catch (error) {
         sendCartError(res, error);
       }
@@ -132,7 +136,9 @@ export function cartRoutes(services?: Services, cartService: CartService = creat
       if (!profile) return;
       try {
         const dishId = typeof req.params.dishId === "string" ? req.params.dishId : "";
-        res.json(await cartService.replaceItem(profile, dishId, req.body));
+        res.json(
+          await cartService.replaceItem(profile, dishId, req.body, req.get("Idempotency-Key")),
+        );
       } catch (error) {
         sendCartError(res, error);
       }
@@ -144,7 +150,7 @@ export function cartRoutes(services?: Services, cartService: CartService = creat
     if (!profile) return;
     try {
       const version = parseExpectedVersion(req);
-      res.json(await cartService.clearCart(profile, version));
+      res.json(await cartService.clearCart(profile, version, req.get("Idempotency-Key")));
     } catch (error) {
       sendCartError(res, error);
     }

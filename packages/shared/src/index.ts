@@ -17,3 +17,5 @@ export type ApiErrorResponse = z.infer<typeof apiErrorSchema>;
 export * from "./identity.js";
 export * from "./commerce.js";
 export * from "./cart.js";
+
+export * from "./checkout.js";

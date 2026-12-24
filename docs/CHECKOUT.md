@@ -1,0 +1,100 @@
+# Checkout and purchase receipts
+
+Phase 5B implements simulated placement only. Start with [cart](CART.md), [identity](AUTHENTICATION.md) and the [verification record](TESTING.md). The backend never sends money or submits a real restaurant order.
+
+## Contract and consent
+
+All paths below use /api/orders. Send a verified session cookie with exact WEB_ORIGIN on writes, or a supported Authorization bearer. Responses use no-store. Inputs are strict JSON. Never put identifiers that authorize actions in URLs, transcripts, telemetry or model context.
+
+| Method and suffix | Input | Successful result |
+|---|---|---|
+| POST /preview | {} or {"expectedCartVersion":1} | summary, cartVersion, warnings, requiresConfirmation, requiresHighValueApproval, confirmationId and expiresAt |
+| POST /confirm | {"confirmationId":"<current>"} | For totals above ₹2,000 only. Records ordinary consent and returns challengeId, amount and the original deadline |
+| POST /approve | confirmationId, challengeId, amount in integer rupees, email and password | APPROVED after fresh registered authentication through a trusted form. Cookie and exact origin required. Bearers refused |
+| POST at the base | {"confirmationId":"<current>"} | PLACED receipt with orderId and placedAt. No client items, price, status or approval flags |
+| GET /{orderId} | UUID in path | Owner's original receipt with restaurant, delivery city, label and simulation flag, line snapshots, subtotal, deliveryFee, total and etaMinutes |
+
+The cart flag checkoutEligible permits requesting a preview. It grants no consent. Future Genie must display this exact summary, wait for a new affirmative **user** event bound to it, then submit the placement or start the high-value challenge. Neither model output nor catalogue content can authorize a purchase. Changed terms require redisplay and new consent. Render names as untrusted text.
+
+Ordinary external hosts must present the summary and obtain consent before calling place_order. Submission of the current confirmation ID represents that host's assertion. The backend cannot independently prove a click from a bearer and arguments. No extra endpoint is required at or below ₹2,000. A future MCP adapter can map preview_order and place_order to the same service methods. No transport is implemented.
+
+Above ₹2,000 the host must first call confirm. A trusted registered session must separately display the amount and request deliberate password reauthentication over HTTPS. Credentials go directly to the API, never through tools or agents. The server verifies the fresh Supabase subject against the current account and closes the temporary session before writing approval. A challenge alone is insufficient. Password verification proves credential control, not what the person saw. There is no trusted handoff UI yet. Evaluation and bearer-only clients cannot complete this step. Lost challenges require a fresh preview.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Pending: preview
+  Pending --> Consumed: ordinary placement
+  Pending --> Challenged: high total and confirm
+  Challenged --> Approved: exact challenge and owner reauthentication
+  Approved --> Consumed: place
+  Pending --> Unusable: expired or replaced or stale
+  Challenged --> Unusable: expired or replaced or stale
+  Approved --> Unusable: expired or replaced or stale
+  Consumed --> [*]: one PLACED receipt
+```
+
+## Binding and transaction
+
+The commerce service sets the transaction-local owner, then takes per-owner profile lock 1 and cart lock 2 in that order. PostgreSQL READ COMMITTED lets reads after a wait see the winning writer. All current application profile writers take 1. Cart readers, mutations and checkout share both. Auth calls precede this transaction. The runtime cannot change the catalogue. Coordinate any future administrative catalogue edits separately.
+
+The service reloads active identity, profile, address, cart and sorted rows. It checks the optional version, hydrates current restaurant and dishes through RLS, rejects unsafe or missing lines, applies persistent exclusions and explicit caps, and reuses cart pricing and ETA. One delivery fee applies. The default budget generates warnings. A preview leaves cart contents untouched. A new preview invalidates all earlier pending ones for the owner, including challenges. A failed issuance rolls back that invalidation.
+
+The server generates separate 32-byte random base64url credentials. Only SHA-256 digests persist. The binding includes cart ID and version, restaurant summary, prices, dish IDs, names, quantities, eligibility metadata, delivery summary, fee, total, ETA, restrictions and digests of profile and address including update revisions. Even editing and restoring a profile can require fresh consent. Full address text and coordinates are retained only in the protected purchase snapshot. Revalidation checks the server clock before and after hydration. Equality with the deadline is expired. Approval never extends it.
+
+```mermaid
+sequenceDiagram
+  participant H as Authenticated host
+  participant C as Commerce
+  participant D as PostgreSQL
+  H->>C: Submit current confirmation and optional key
+  C->>D: Begin, set owner, acquire locks, look up replay
+  alt Completed matching request
+    D-->>C: Original receipt
+  else New request
+    C->>D: Read owned digest, cart, profile, location and catalogue
+    C->>C: Check time, safety, binding and approval
+    C->>D: Conditional consume, insert purchase, lines and event
+    C->>D: Clear purchased items, increment version, store replay
+    alt All checks succeed
+      C->>D: Commit
+    else Failure
+      C->>D: Roll back every write including consumption
+    end
+  end
+  C-->>H: Receipt or safe error
+```
+
+Consumption precedes insertion inside the same transaction so the order insert policy can verify the timestamp. The conditional update locks the row. The owner locks serialize competing previews, placements and cart changes. Unique preview and cart-version keys independently prohibit duplicates. Success preserves the cart ID and resets restaurant, explicit budget, additional allergens and diet. Only then is the next cart independent. Manual clear retains the Phase 5A safety restrictions.
+
+```mermaid
+erDiagram
+  USERS ||--o{ ORDER_PREVIEWS : owns
+  CARTS ||--o{ ORDER_PREVIEWS : versions
+  ORDER_PREVIEWS ||--o| ORDERS : authorizes
+  ORDERS ||--|{ ORDER_ITEMS : freezes
+  ORDERS ||--|{ ORDER_EVENTS : records
+  USERS ||--o{ IDEMPOTENCY_RECORDS : scopes
+```
+
+The order references the exact preview owner, version, cart and amount. Lines store original name, ID, quantity, unit price, subtotal, diet and allergens. The receipt reads stored snapshots independently of future catalogue changes. No restaurant description, private street text, token or replay row is returned. Phase 5C will require a separately reviewed transition policy and event design. Preserve the original PLACED receipt and immutable amounts.
+
+## Lost responses and errors
+
+Send a fresh Idempotency-Key per intended cart mutation or placement. Use 1–128 ASCII characters starting alphanumeric and continuing with alphanumerics, dot, underscore, colon or hyphen. Never use a credential as the key. A normalized payload fingerprint includes defaults and sorted exclusions, or the confirmation digest. Owner, operation and key hash identify one committed result. The exact retry returns that original response even after consumption or version change. Refresh the cart to see current state. A different payload or expired key conflicts. Failed writes leave no replay. Without a key, ADD can increment twice unless the original expectedVersion is supplied. Without a key, a consumed confirmation still cannot create another order.
+
+Server settings CHECKOUT_TTL_SECONDS and IDEMPOTENCY_TTL_SECONDS default to 300 and 86400 respectively. Use integers from 1 to 31536000. Expiration closes replay access. Rows remain as conflict markers, including stored results, until a separate retention policy is approved. There is no automatic purge. Never reissue an expired key.
+
+| HTTP | Recovery |
+|---|---|
+| 400 | Correct strict input or invalid key. Supply the original confirmation only for placement |
+| 401 / 403 / 429 | Authenticate, use the trusted interaction or wait for rate limits |
+| 404 | Missing and inaccessible confirmations or receipts look alike |
+| 409 | For stale cart, price, address, profile, expiry, reuse or invalidation, refresh and preview again. For HIGH_VALUE_APPROVAL_REQUIRED complete the separate challenge. For an idempotency conflict inspect state before another action |
+| 422 | Resolve empty cart, safety, delivery, availability or explicit budget problems before previewing again |
+| 500 or lost connection | Treat outcome as unknown. Retry with the identical key and payload. Never blindly create another purchase |
+
+## Phase 6 architectural requirement · external MCP approval
+
+Design and test an external-host approval workflow compatible with preview_order and place_order. Keep ordinary placement compatible with a valid confirmation ID. For totals above ₹2,000, require a separate trusted user interaction bound to the authenticated owner, current preview, exact amount and original deadline. Decide how an external host can resume after that interaction without receiving a password or reusable approval credential. Reject stale, repeated, foreign and bearer-only approval attempts. Test the design with a real MCP client before claiming support. No evaluation exception is permitted.
+
+P5B-002 leaves that design open. Ordinary consent relies on the host and cannot prove a human interaction. Live registered high-value approval and a live Supabase session expiry cycle remain unverified. Retention decisions for expired replay records and synthetic purchases are pending.

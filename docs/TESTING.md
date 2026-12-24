@@ -204,3 +204,73 @@ The project owner independently executed live manual PowerShell checks using an 
 ### P5A-002 migration checksum and final review · 2026-12-24
 
 Read-only check against `twiggy._prisma_migrations` confirmed all four migrations (`20261223000100_catalogue`, `20261223000200_identity`, `20261224000100_catalogue_reads`, `20261224000200_carts`) are finished and not rolled back. The hosted checksum for `20261224000200_carts` matched the local SHA-256 `94f3c82ea141c0ec5061898253dd6b075b4a9d94271f9e37b9e9105229e3fe5b`. No migrations or seeds were repeated. Remaining open limitations: K17 (live token expiration), K20 (live registered-user commerce), K21 (durable idempotency), K22 (registered cookie cart mutations).
+
+## Phase 5B · 2026-12-24 · Codex
+
+### Offline automation
+
+`tests/checkout.test.ts` adds 55 cases to 181 existing tests. Vitest passed 236 across seven files. The deterministic transaction double in `tests/checkout-fixture.ts` models serial execution and injected failures. It exercises stale bindings, exact deadlines, address and safety changes, malicious descriptions, amounts 1999/2000/2001/2176, replay, competing writes and failures after order, lines, event, clearing and replay persistence. The Express registered-cookie approval test uses mock login, verification and logout. No live password, real human consent or provider expiration cycle was exercised.
+
+### Hosted checks
+
+The checkout migration checksum matched the single finished entry. Prisma status passed and read-only verification matched every field in 120 restaurants and 3,000 dishes. Runtime tests roll back synthetic rows and check all five RLS tables, ownerless and foreign access, denied writes, immutable purchases, uniqueness and clean pooled reuse. Commerce verified seven temporary profiles and revoked all seven. Cart A–K passed including three simultaneous additions and a 200/409 restaurant race. An initial database health probe returned unavailable. Later health probes connected without changing the timeout or permissions.
+
+### Live simulated API evidence
+
+Two successful checkout A-K runs created **two committed synthetic orders in total**, each for a different temporary evaluation identity. Each used one D0618 at INR 272. Before placement the restricted counts for order, line and event were 0/0/0. Concurrent keyed placement returned the same receipt twice with counts 1/1/1. The empty cart was version 2. Unkeyed reuse failed. A separate Express process returned the original keyed ADD and purchase despite intervening changes. A second user could neither place the first preview nor read its receipt. Missing confirmation, empty cart, quantity change, new dairy restriction, a short-lived expired confirmation and high-value placement without trusted approval were rejected. INR 2176 produced a challenge, repeated ordinary consent failed and bearer approval was refused. All four checkout credentials were revoked and rejected after revocation.
+
+The second run also passed a restricted hosted rollback probe. The verifier injected an exception after the real placement callback wrote the replay and before Prisma committed. Counts returned to 0/0/0, the original version-1 cart still totaled INR 272 and the same confirmation and key succeeded afterward. The aborted purchase left no committed order. Offline tests separately injected intermediate faults. There were no live registered-user writes or new owner-performed manual checks.
+
+### Reproduction
+
+Run from the root using PowerShell with the configured restricted role and the existing migrations. Verification does not apply migrations or seed. The last three scripts create synthetic identities and the checkout script persists a simulated purchase. Start the server in a separate terminal after the build. Keep credentials and confirmation identifiers out of logs.
+
+```powershell
+npm.cmd run verify
+npm.cmd run db:migrate:status
+npm.cmd run db:verify
+npm.cmd run test:runtime
+npm.cmd run start -w @twiggy/server
+# Second terminal
+.\scripts\verify-commerce.ps1 -Port 4000
+.\scripts\verify-cart.ps1 -Port 4000
+.\scripts\verify-checkout.ps1 -Port 4000
+```
+
+### Final engineering gate
+
+P5B-001 passed npm.cmd run verify including docs:check (22 documents, 52 decisions), typecheck, lint with zero warnings, format:check, test and production build. Cart A-K passed again after the last guard change. Git diff whitespace checks passed. Scanning 115 tracked and nonignored new files and 16 frontend static assets found no matches for configured credentials or tested secret patterns. No private environment file, generated client, build output or supplied dataset appeared in the Git file list. These scans check known values and patterns only.
+
+## P5B-002 · 2026-12-24 · Codex
+
+### Owner-performed manual verification in PowerShell
+
+The owner independently exercised an evaluation profile in Bengaluru with vegetarian diet, peanut exclusion and a ₹500 default budget. This evidence is separate from Codex's two earlier scripted purchases, rollback fixtures and provider mocks.
+
+| Owner action | Observed result |
+|---|---|
+| Add one D0618 | Version 1, ₹272 |
+| Preview that cart | Version 1, ₹272, 43-character confirmation ID |
+| Submit without confirmation | CONFIRMATION_REQUIRED |
+| Submit the valid confirmation | One D0618, ₹272, PLACED |
+| Reuse the consumed confirmation | CONFIRMATION_ALREADY_USED |
+| Read the cart | Version 2, ₹0, checkoutEligible false |
+| Add D0618 again | Version 3 |
+| Preview and then set quantity to two | Version 4 |
+| Submit the outdated preview | CART_CHANGED |
+| Set quantity to eight | Version 5, ₹2,176, requiresHighValueApproval true |
+| Preview and attempt ordinary placement | HIGH_VALUE_APPROVAL_REQUIRED |
+
+The owner reported one successful simulated purchase. This exercise verified refusal of an unapproved high-value order. The successful registered approval path still has mocked evidence only. No bearer, confirmation value or personal identifier is recorded.
+
+### P5B-002 engineering review and database checks
+
+The read-only checksum comparison found one completed, unrolled-back entry for 20261224000300_checkout matching the [local SQL checksum](DATABASE.md). `npm.cmd run db:migrate:status` succeeded. `npm.cmd run db:verify` matched every source field for 120 restaurants and 3,000 dishes across six cities. `npm.cmd run test:runtime` passed restricted-role, RLS, cross-owner, immutable purchase, duplicate placement and pooled-session checks using rollback-only fixtures. No migration, seed, persistent checkout script or order cleanup ran during finalization.
+
+A separate in-memory check used the existing checkout fixture, makeTxAdapter and createCartService for ADD, SET, REMOVE, REPLACE and CLEAR. For each operation, two concurrent identical keyed calls produced the same version-2 result and one replay record. Changing the expected version under that key caused IDEMPOTENCY_CONFLICT. After a new mutation, the original retry returned its old result without changing subsequent state. This supplemental check used the serial transaction double and is outside the Vitest count. The earlier hosted runs cover concurrent keyed ADD and placement, cross-process replay and rollback.
+
+K21 is resolved for valid keyed operations. Scope is per authenticated owner and operation. Valid identical requests replay during retention. Expired keys conflict. With no key, a repeated ADD can increment twice unless the original expectedVersion is supplied. Unkeyed placement still consumes its confirmation only once.
+
+### P5B-002 final gate
+
+`npm.cmd run verify` passed strict TypeScript, lint, formatting, all 236 tests in seven files and production builds. Documentation validation was rerun after DEC-053 and checked 22 documents and 53 decisions. The 39-file staged review covered the schema, matching migration, API, shared contracts, checkout and cart code, tests, scripts and documentation. No private environment files, datasets, generated output or matching secrets were found in the proposed commit. Scans check configured values and patterns and cannot prove absence of every possible secret.

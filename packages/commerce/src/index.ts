@@ -217,3 +217,5 @@ export function catalogue(reader: Reader = read, policy: Policy = baseline) {
     }
   };
 }
+
+export { checkout } from "./checkout/service.js";

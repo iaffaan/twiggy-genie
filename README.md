@@ -3,7 +3,7 @@ AI-powered food ordering platform with MCP integration, conversational commerce 
 
 ## India AI Open · Round 2
 
-Phase 0 covers the engineering plan and a reproducible audit of the supplied food catalog. Phase 1 adds a development page and a health API. Phase 2 adds Supabase PostgreSQL ingestion and database health. Phase 3 adds [authentication and profiles](docs/AUTHENTICATION.md). Phase 4 adds [personalized catalogue search](docs/COMMERCE.md). Phase 5A adds [persistent cart management and deterministic safety](docs/CART.md). Order checkout (5B), lifecycle tracking (5C), MCP and AI remain future work.
+Phase 0 covers the engineering plan and a reproducible audit of the supplied food catalog. Phase 1 adds a development page and a health API. Phase 2 adds Supabase PostgreSQL ingestion and database health. Phase 3 adds [authentication and profiles](docs/AUTHENTICATION.md). Phase 4 adds [personalized catalogue search](docs/COMMERCE.md). Phase 5A adds [persistent cart management and deterministic safety](docs/CART.md). Phase 5B adds [simulated checkout and receipts](docs/CHECKOUT.md). Lifecycle tracking (5C), MCP and AI remain future work.
 
 ## Local workspace
 
@@ -80,3 +80,7 @@ The audit found 120 restaurants, 3,000 dishes and 40 intents. Eight restaurant d
 ## Evaluation results
 
 No ordering evaluations have run. Success, violations, calls, latency and cost remain unmeasured. Publish measured results here using the [evaluation plan](docs/EVALUATION.md) before submission.
+
+## Checkout verification
+
+See [checkout](docs/CHECKOUT.md) for authenticated routes, host consent requirements and optional Idempotency-Key usage. Set CHECKOUT_TTL_SECONDS and IDEMPOTENCY_TTL_SECONDS in the API process or apps/server/.env if overriding 300 and 86400. From the root, run `npm.cmd run verify` then `npm.cmd run start -w @twiggy/server`. In a second PowerShell terminal run `.\scripts\verify-checkout.ps1 -Port 4000`. This requires the local built API, the same restricted hosted database and the baseline pricing policy. Each successful run persists one simulated order for a new evaluation identity. No real payments. See [test boundaries](docs/TESTING.md).

@@ -1,6 +1,6 @@
 # Security design
 
-M1–M5 define the required protections in the [brief](REQUIREMENTS.md). Local HTTP protections and hosted catalogue controls are implemented. Identity, catalogue eligibility and persistent cart safety validation (Phase 5A) are implemented. Order preview, confirmation and placement controls remain proposed for Phase 5B/5C.
+M1–M5 define the required protections in the [brief](REQUIREMENTS.md). Local HTTP protections and hosted catalogue controls are implemented. Identity, catalogue eligibility and persistent cart safety validation (Phase 5A) are implemented. Phase 5B adds simulated checkout and owner-protected purchase receipts.
 
 ## Local Phase 1 controls
 
@@ -50,3 +50,15 @@ For P3-001 the targeted scan covered all 80 index files and 100 production stati
 ## Phase 5A cart controls
 
 Persistent carts enforce RLS on `carts` and `cart_items` scoped strictly to transaction-local `twiggy.owner`, with least-privilege column updates (immutable `id`, `user_id`, `cart_id`, `dish_id`, `created_at`) and no runtime `DELETE` on `carts`. Strict Zod schemas reject client-supplied `userId`, prices, subtotals, delivery fees, totals and approval flags. Every add, increase and replacement re-validates authoritative catalogue data for location, availability, diet, normalized allergens (failing closed on unknown dish allergen metadata when exclusions exist), single-restaurant ownership and explicit order budget inside a per-owner advisory-locked transaction. CORS now permits `DELETE` strictly from the configured `WEB_ORIGIN`. See [cart architecture](CART.md).
+
+## Phase 5B · checkout trust boundary
+
+The registered cookie and evaluation bearer share the same owner checks. Checkout uses an opaque preview digest, an owner-scoped conditional write and a unique purchase reference. Approval above ₹2,000 additionally requires a separate one-time challenge, exact amount, verified matching registered password login, exact origin and session cookie. Never pass passwords to a host, model or tool. Bearer-only high-value approval fails closed. Ordinary placement relies on the host to collect consent. Server verification of human intent remains limited. See [checkout](CHECKOUT.md).
+
+Strict inputs, no-store responses, request metadata logging only, hashed keys and scoped snapshots limit disclosure. Treat names and labels as untrusted display text. Never log credentials, challenge IDs, confirmation IDs or replay bodies. Only order snapshots contain private delivery details beyond the existing profile. Apply a retention policy before production. A compromised runtime process can set the owner context itself. RLS complements the application checks and cannot establish human approval.
+
+## P5B-002 review · 2026-12-24
+
+Strict shared schemas reject caller-supplied approval flags. Repeating ordinary confirmation cannot approve the separate challenge. The server checks the authenticated owner, expiry, current profile, address, cart version and recalculated summary before consuming a preview. The same transaction writes immutable purchase snapshots and clears the cart. Keyed replay returns a completed response without another write. A consumed confirmation remains spent even if its replay key expires.
+
+Owner PowerShell checks verified denial above ₹2,000. Registered high-value approval has mocked coverage only. Keep ordinary host assertions distinct from independent human evidence. Phase 6 must address [external approval](CHECKOUT.md) without an evaluator exception. Live Supabase session expiration and data retention decisions remain open in [known issues](KNOWN_ISSUES.md).

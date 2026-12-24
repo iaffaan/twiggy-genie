@@ -117,3 +117,17 @@ Migration 20261224000100_catalogue_reads adds two column-level grants and two SE
 Additive migration 20261224000200_carts creates `carts` and `cart_items` inside `twiggy` with `ON DELETE RESTRICT ON UPDATE RESTRICT` foreign keys to `users`, `restaurants`, `carts` and `dishes`. Constraints enforce `UNIQUE (user_id)` on `carts`, `UNIQUE (cart_id, dish_id)` on `cart_items`, `version >= 0`, `explicit_budget BETWEEN 1 AND 1000000` (when non-null), and `quantity BETWEEN 1 AND 50`.
 
 Least-privilege grants revoke all public and API-role access, grant `twiggy_runtime` `SELECT, INSERT` and scoped column `UPDATE` on `carts` (no `DELETE`, immutable `id`, `user_id`, `created_at`), and `SELECT, INSERT, DELETE` plus `(quantity, updated_at)` `UPDATE` on `cart_items`. RLS policies scope both tables strictly to `current_setting('twiggy.owner', true)`, and `packages/database/src/client.ts` `checkRole` verifies RLS on all six application tables (`users`, `user_profiles`, `addresses`, `evaluation_tokens`, `carts`, `cart_items`). See [cart architecture](CART.md).
+
+## Phase 5B · checkout
+
+[Migration 20261224000300_checkout](../packages/database/prisma/migrations/20261224000300_checkout/migration.sql) adds OrderStatus and five RLS tables under twiggy. Only PLACED is writable. The enum reserves future states. No catalogue changes. Hosted migration history contains a single finished entry with matching SHA-256 `2160bcad87b7b0ae87b70202c42c314173505fbe4dd02502a4ee54e95504d8d8`. Check status with `npm.cmd run db:migrate:status`. Do not redeploy it for verification.
+
+| Table | Guard |
+|---|---|
+| order_previews | Unique digest, cart version and owner issuance check. Pending preview transitions have column grants only. Expiry checked on use |
+| orders | One per preview and cart version. Composite foreign key includes owner and total. Placement must match consumption |
+| order_items | One line per purchased dish, checked quantity and subtotal. Owner inherited from order |
+| order_events | One initial event per order and status. Owner inherited from order |
+| idempotency_records | Primary key over owner, operation and key digest. Result, request fingerprint and expiry |
+
+The runtime can select and insert subject to policies. No deletes or updates to purchases, events, lines or replay rows. Only confirmation, challenge, approval, consumption and invalidation columns of a pending preview are updatable. The database relies on a trusted server to select the local owner and verify consent. See [checkout](CHECKOUT.md) for the ER diagram and retention implications. Run `npm.cmd run test:runtime` for restricted rollback-only verification.

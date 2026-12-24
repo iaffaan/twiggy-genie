@@ -2,9 +2,53 @@
 
 ## Current checkpoint
 
-P5A-002 / 2026-12-24 / Antigravity / Verified Phase 5A Git checkpoint on `main`, parent commit `8ebbef6` (`P4-002`). Commit message: `feat: implement persistent cart management, transactional mutations and deterministic safety guardrails`. Recover HEAD with `git log -5 --oneline` and compare with `origin/main`. See [CART.md](CART.md), [FLOW.md](FLOW.md), `DEC-038` through `DEC-046` and [TESTING.md](TESTING.md).
+P5B-002 / Codex / 2026-12-24 / verified Phase 5B Git checkpoint on main. Parent f22a16e is Antigravity's P5A-002. Resolve this checkpoint with `git log -1 --format=%H --grep="^feat: implement transactional checkout, expiring confirmations and durable idempotency$"`. Compare with `git ls-remote origin HEAD refs/heads/main` when checking synchronization. Historical sections below describe earlier work.
 
 ## Evidence and failed approaches
+
+- [Owner PowerShell verification](TESTING.md) recorded separately. D0618 placed once at INR 272. Missing, spent and stale confirmations failed. INR 2176 required another approval. Earlier scripted evidence and mock-provider results remain distinct. This checkpoint created no persistent orders.
+- npm.cmd run verify passed all 236 tests across seven files, typecheck, lint, formatting and production builds. Final docs:check covers 22 documents and 53 decisions. Reviewed the 39-file change and index for credentials, generated artifacts and datasets. Only the safe environment template is included.
+- db:migrate:status, db:verify and test:runtime passed. The single deployed checkout entry matches the [migration checksum](DATABASE.md). All fields matched for 120 restaurants and 3000 dishes. Do not reapply the migration or reseed for verification.
+- Additional in-memory retry checks passed for all five cart mutations. K21 is resolved for keyed mutations and placement. Unkeyed ADD still needs the original expectedVersion for safe retries. Review K17 and K20 through K24 in [known issues](KNOWN_ISSUES.md). DEC-053 records an external approval requirement for Phase 6. No evaluator bypass.
+
+## Next authorized work
+
+Stop after publishing and verifying this checkpoint. Phase 5C requires separate authorization.
+
+For a future Phase 5C session, recover context using AGENTS.md. Start with [requirements](REQUIREMENTS.md), [checkout](CHECKOUT.md), [flows](FLOW.md) and DEC-047 through DEC-053. Inspect packages/database/prisma/schema.prisma, 20261224000300_checkout/migration.sql, packages/commerce/src/checkout/service.ts and packages/shared/src/checkout.ts. Only PLACED exists in the current workflow. Status names are reserved, the receipt schema fixes PLACED, the event key is (orderId, status) and the runtime cannot update orders. Review how to separate current status from the immutable purchase receipt, authorize transitions and define cancellation rules before changing permissions. Plan controlled-clock, concurrent transition, restart, isolation and receipt regression tests. Preserve purchase snapshots, cart lock ordering and replay behavior.
+
+## Historical P5B-001
+
+P5B-001 / Codex / 2026-12-24 / Phase 5B verified locally and on hosted Supabase. Uncommitted work on main, based on Antigravity's P5A-002 at f22a16e. No staging or push. Recover with git status --short -uall and inspect new files alongside git diff. Read [checkout](CHECKOUT.md), [flows](FLOW.md), DEC-047 through DEC-052 and [tests](TESTING.md).
+
+The additive checkout migration is already deployed. Never reapply it or reseed for verification. See [database](DATABASE.md) for the matching checksum. K21 is resolved for keyed writes. Host consent, registered high-value testing and retention limitations are tracked in [known issues](KNOWN_ISSUES.md).
+
+### Evidence and failed approaches
+
+- Final / Codex / npm.cmd run verify passed all stages including 236 tests (181 prior and 55 new), production builds and 22 documents with 52 decisions. Hosted migration status, catalogue parity, restricted runtime and checkout, cart and commerce scripts passed. Health and identity worked. Scan found no matching credentials or generated paths in the Git file set. Frontend assets also scanned.
+- Two checkout A-K runs committed two simulated INR 272 orders total. One additional precommit rollback probe left zero orders, lines and events and a reusable preview. Four temporary checkout credentials revoked. No registered purchases or genuine human approval claimed. Repeated cart A-K passed after the full proposed-cart safety fix. Prior entries below are intermediate history.
+
+- P5B-W5 / Codex / Hosted A-K checkout passed once with one committed simulated purchase, two revocations and cross-process replay. Runtime RLS, commerce and cart passed after a cold health failure. Migration checksum and all catalogue fields matched. Fixed missing ping test double, 54 checkout tests passed. Added whole-cart guard, regression and precommit rollback probe. Next rebuild and repeat checkout, then verify and scan. No live password approval.
+
+- P5B-W4 / Codex / Implemented atomic purchase, PLACED event, cart reset and receipt through apps/server/src/orders.ts. Pending live concurrency, rollback fixtures and regression checks. High-value reauthentication still requires trusted evidence.
+
+- P5B-W3 / Codex / Added owner-scoped replay and challenge state in checkout/service.ts and transaction.ts. Fixed Express handler typing in orders.ts after compilation failed. Server compiled. Next exercise restricted-role writes and replay.
+
+- P5B-W2 / Codex / Created shared order contracts and checkout preview.ts, transaction.ts and service.ts. Reused cart hydrator and per-owner locks for fresh safety and version checks. Initial contract typecheck passed. Next compile full routes and test high-value and replay behavior.
+
+- P5B-W1 / Codex / Generated schema diff with temporary offline datasource after CLI produced no SQL without it. Reviewed and applied only 20261224000300_checkout. Status current. Client role check extended to eleven tables. Shared contracts and lock/replay work started. Next implement preview snapshots and verify checksum. No live orders yet.
+
+- Review / Codex / Recovered Antigravity P5A-002 on clean main. Hosted read-only inspection found no checkout tables. Keep owner lock 2, acquire profile lock 1 first. Fix stale profile reads, mixed-restaurant safety and unknown restriction handling. Next review additive migration. No tests yet.
+
+### Next authorized work
+
+Stop here. A Git checkpoint or Phase 5C requires separate authorization. For future lifecycle work, review the event key, status transition permissions, clock and cancellation rules while preserving purchase snapshots. No transitions implemented.
+
+## Historical P5A-002
+
+P5A-002 / 2026-12-24 / Antigravity / Verified Phase 5A Git checkpoint on `main`, parent commit `8ebbef6` (`P4-002`). Commit message: `feat: implement persistent cart management, transactional mutations and deterministic safety guardrails`. Recover HEAD with `git log -5 --oneline` and compare with `origin/main`. See [CART.md](CART.md), [FLOW.md](FLOW.md), `DEC-038` through `DEC-046` and [TESTING.md](TESTING.md).
+
+### Evidence and failed approaches
 
 - **Owner-performed manual verification (2026-12-24):** Bengaluru veg peanut-allergic evaluation profile (default budget INR 500) verified `D0618` qty 1 (₹272, v1), qty 2 (₹544, v2, `exceedsDefaultBudget: true`), qty 8 (₹2,176, v3, `requiresHighValueApproval: true`), cross-restaurant `D1815` rejected (`CART_RESTAURANT_CONFLICT`) with cart unchanged, clear cart (₹0, v4, `checkoutEligible: false`), `D0010` rejected (`ALLERGEN_CONFLICT`) and `D0002` rejected (`DIET_RESTRICTED`).
 - **Final automated and hosted checks:** `npm.cmd run verify` passed (181 tests across 6 files, 21 docs, 46 decisions, strict typecheck, lint with 0 warnings, format:check, production builds). `npm.cmd run db:migrate:status`, `npm.cmd run db:verify` (120 restaurants, 3,000 dishes unchanged) and `npm.cmd run test:runtime` (RLS on 6 tables, least-privilege grants, cross-owner denials, clean pooled reuse) all passed.
@@ -13,7 +57,7 @@ P5A-002 / 2026-12-24 / Antigravity / Verified Phase 5A Git checkpoint on `main`,
 - **Contract boundary:** `checkoutEligible` indicates eligibility to proceed to **checkout preview only** — never order placement authorization (`DEC-046`).
 - **Open limitations:** `K17` (live token expiration), `K20` (live registered-user commerce), `K21` (durable `Idempotency-Key` storage deferred to Phase 5B), `K22` (registered cookie cart mutations mocked only).
 
-## Next authorized work
+### Next authorized work
 
 Stop at `P5A-002`. Await explicit authorization before starting **Phase 5B — Order preview and transactional checkout**. Phase 5B must preserve: expiring confirmation IDs, single-use confirmations, cart-version binding, profile and address revalidation, mandatory additional approval strictly above INR 2,000, durable idempotency handling (`K21`), transactional order placement, duplicate-order prevention and independent server-side authorization. Do not implement Phase 5B or Phase 5C yet.
 

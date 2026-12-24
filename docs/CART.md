@@ -1,6 +1,6 @@
 # Persistent cart and deterministic safety
 
-Phase 5A implements single-restaurant persistent carts, deterministic server-side safety guardrails, pricing/ETA calculations, optimistic concurrency versioning, and atomic item replacement inside `@twiggy/commerce` and Express. Order preview, confirmation, placement, cancellation, and status tracking remain out of scope for Phase 5B and Phase 5C.
+Phase 5A implements single-restaurant persistent carts, deterministic server-side safety guardrails, pricing/ETA calculations, optimistic concurrency versioning, and atomic item replacement inside `@twiggy/commerce` and Express. Phase 5B extends these controls through [checkout](CHECKOUT.md). Tracking and cancellation remain pending.
 
 ## Architecture
 
@@ -57,7 +57,7 @@ Key invariants and constraints:
 - **Monotonic non-negative version**: `CHECK (version >= 0)`. Carts start at `version = 0` and are never deleted by runtime.
 - **Per-dish quantity limit**: `CHECK (quantity BETWEEN 1 AND 50)` (`MAX_CART_ITEM_QUANTITY = 50`), supporting the ten-serving intent while preventing overflow.
 - **Authoritative prices only**: client prices, subtotals, fees, totals, and approval flags are never stored or accepted.
-- **No order tables**: deferred to Phase 5B/5C.
+- See [database](DATABASE.md) for the additive checkout tables.
 
 ## Row Level Security and least-privilege grants
 
@@ -170,15 +170,15 @@ Reuses `distance()`, `estimate()`, and `price()` from `packages/commerce/src/pol
 - **Concurrent kitchen ETA assumption**: `etaMinutes = max(item.prepMinutes for items in cart) + ceil(distanceKm / speedKmh * 60)`. Travel time is added once, never multiplied by item count.
 - **Default budget**: soft preference from `profile.budget`. Exceeding it sets `exceedsDefaultBudget: true` and appends a `DEFAULT_BUDGET_EXCEEDED` warning without blocking group orders.
 - **Explicit order budget**: persisted on `carts.explicit_budget` when `maxTotal` is provided. Treated as a hard cap on the full cart total (including delivery fee). Subsequent requests cannot silently raise it (`Math.min(existing, requested)`).
-- **High-value threshold**: `requiresHighValueApproval` is `true` strictly when `total > 2000` (₹2,000 → `false`, ₹2,001 → `true`). Actual approval evidence belongs to Phase 5B.
+- **High-value threshold**: `requiresHighValueApproval` is `true` strictly when `total > 2000` (₹2,000 → `false`, ₹2,001 → `true`). See [approval requirements](CHECKOUT.md).
 
 ## Versioning, concurrency, and idempotency
 
 - New carts start at `version = 0`. Every material mutation (`add`, `set` with changed quantity, `remove`, `replace`, `clear` non-empty, restriction tightening) increments `version` by exactly `1`.
 - Reads, failed mutations, no-op quantity updates, self-replacement with no restriction change, and clearing an already empty cart leave `version` unchanged.
-- All mutations run inside a PostgreSQL transaction scoped by `set_config('twiggy.owner', $owner, true)` and serialized per user with `pg_advisory_xact_lock(hashtextextended($owner, 2))` (distinct from auth's `0` and profile's `1`), plus unique constraints on `carts.user_id` and `cart_items(cart_id, dish_id)`, and up to 3 retries on transient serialization/deadlock errors (`P2034`, `40001`, `40P01`).
+- Reads and mutations take profile lock 1 before cart lock 2 and reload profile data under those locks. All mutations run inside a PostgreSQL transaction scoped by `set_config('twiggy.owner', $owner, true)` and serialized per user with `pg_advisory_xact_lock(hashtextextended($owner, 2))` (distinct from auth's `0` and profile's `1`), plus unique constraints on `carts.user_id` and `cart_items(cart_id, dish_id)`, and up to 3 retries on transient serialization/deadlock errors (`P2034`, `40001`, `40P01`).
 - Optional `expectedVersion` provides optimistic concurrency control and rejects stale writes with HTTP `409 CART_VERSION_CONFLICT`.
-- Persistent `Idempotency-Key` storage is deferred to Phase 5B alongside checkout confirmation records so the Phase 5A schema remains strictly the two requested tables (`carts` and `cart_items`). `expectedVersion` prevents duplicate writes on retries of `SET`, `REMOVE`, `CLEAR`, and `REPLACE`.
+- Optional `Idempotency-Key` applies to all five cart writes. Exact retries return the original response before version checks. Reuse with different inputs returns 409. Without a key, repeat ADD only with its original expectedVersion to avoid incrementing twice.
 
 ## Stale items and profile changes
 
@@ -208,7 +208,7 @@ Because `cart_items` are read separately from city-scoped RLS catalogue tables (
 
 `checkoutEligible` indicates **only** that the current cart snapshot is eligible to proceed to **checkout preview**. It must **never** be interpreted as authorization to place an order.
 
-Phase 5B must preserve and enforce all of the following before any order can be created:
+Phase 5B applies the following safeguards:
 
 - Expiring confirmation IDs.
 - Single-use confirmations consumed atomically.
@@ -220,4 +220,4 @@ Phase 5B must preserve and enforce all of the following before any order can be 
 - Concurrent duplicate-order prevention.
 - Independent server-side authorization (never trusting model booleans or client flags).
 
-Phase 5A performs no order creation, confirmation issuance, or status simulation.
+The original Phase 5A routes create no orders. Stale removals remain possible. Additions, increases and replacements check every resulting line. Only successful placement clears temporary restrictions and the explicit cap. Permanent profile preferences persist.

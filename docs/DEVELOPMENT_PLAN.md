@@ -1,6 +1,6 @@
 # Development plan
 
-Phase 1 verified locally on Windows. CI remains unverified. Phase 2 catalogue storage verified against hosted Supabase. Phase 3 implementation and evidence are tracked in [testing](TESTING.md). Phase 4 implements [personalized read endpoints](COMMERCE.md). Phase 5A implements [persistent cart management and deterministic safety](CART.md); Phases 5B (preview/checkout) and 5C (lifecycle/tracking) remain pending. Each row is a proposed engineering milestone. M and G references follow the [brief](REQUIREMENTS.md). Keep safety tests alongside each feature. Capture evidence before marking a gate verified.
+Phase 1 verified locally on Windows. CI remains unverified. Phase 2 catalogue storage verified against hosted Supabase. Phase 3 implementation and evidence are tracked in [testing](TESTING.md). Phase 4 implements [personalized read endpoints](COMMERCE.md). Phase 5A implements [persistent cart management and deterministic safety](CART.md). Phase 5B implements [preview and placement](CHECKOUT.md). Phase 5C lifecycle and tracking remain pending. Each row is a proposed engineering milestone. M and G references follow the [brief](REQUIREMENTS.md). Keep safety tests alongside each feature. Capture evidence before marking a gate verified.
 
 | Phase | Depends on | Tasks | Acceptance and verification |
 | --- | --- | --- | --- |
@@ -10,7 +10,7 @@ Phase 1 verified locally on Windows. CI remains unverified. Phase 2 catalogue st
 | 3 · Identity · M1 | 2 | Express with Supabase Auth, restricted runtime, profile, address and independent temporary evaluation bearers | Exercise four diets, repeated mint, expiry and two-user isolation |
 | 4 · Commerce · M2 | 3 | Menu and search filters, availability, distance, ETA and fees | Compare known coordinates, prices, ratings and filter intersections with fixtures |
 | 5 · Checkout · M2/M5 | 4 | Cart mutations, preview, confirmations, transactional placement, cancellation and simulator | Reject unsafe or stale actions without writes. Race two placements. Step through every state with a controlled clock |
-| 6 · MCP · M3 | 5 | Official SDK, remote HTTP, schemas, eight tools | Use real client for discovery, checkout, tracking, cancellation and negative auth tests |
+| 6 · MCP · M3 | 5 | Official SDK, remote HTTP, schemas, eight tools and [external high-value approval design](CHECKOUT.md) | Test discovery, ordinary checkout compatibility, trusted approval, bearer-only denial, tracking, cancellation and negative auth with a real client |
 | 7 · Agent · M4 | 6 | Gemini loop over MCP, context, replacement, clarification and explicit approval | Replay multi-turn transcripts and hostile descriptions, inspect tool calls and persisted state |
 | 8 · Web · G1 | 7 | Responsive accessible chat, streaming, readable traces, live cart and preview | Playwright checks keyboard, mobile, reconnect and declined approval |
 | 9 · Live updates · G2/G3 | 8 | Owner-scoped SSE, preference history and reset | Verify reconnection, no cross-user events and explicit restrictions override memory |

@@ -1,3 +1,4 @@
+import { verifyCheckout } from "./runtime-checkout.mjs";
 import { randomUUID, randomBytes } from "node:crypto";
 import { Pool } from "pg";
 import process from "node:process";
@@ -189,6 +190,7 @@ async function verifyRuntime() {
           ])
         ).rowCount === 1,
       );
+      await verifyCheckout(client, context, check, a, b, cartA);
     } finally {
       await client.query("ROLLBACK");
     }
@@ -203,10 +205,10 @@ async function verifyRuntime() {
  COALESCE(current_setting('twiggy.owner',true),'')='' AND COALESCE(current_setting('twiggy.subject',true),'')=''
  AND COALESCE(current_setting('twiggy.digest',true),'')='' AND NOT EXISTS(SELECT FROM twiggy.users)
  AND NOT EXISTS(SELECT FROM twiggy.user_profiles) AND NOT EXISTS(SELECT FROM twiggy.evaluation_tokens)
- AND NOT EXISTS(SELECT FROM twiggy.addresses) AND NOT EXISTS(SELECT FROM twiggy.carts) AND NOT EXISTS(SELECT FROM twiggy.cart_items) AND NOT EXISTS(SELECT id FROM twiggy.restaurants) AND NOT EXISTS(SELECT id FROM twiggy.dishes) AS safe`);
+ AND NOT EXISTS(SELECT FROM twiggy.addresses) AND NOT EXISTS(SELECT FROM twiggy.carts) AND NOT EXISTS(SELECT FROM twiggy.cart_items) AND NOT EXISTS(SELECT id FROM twiggy.restaurants) AND NOT EXISTS(SELECT id FROM twiggy.dishes) AND NOT EXISTS(SELECT FROM twiggy.orders) AND NOT EXISTS(SELECT FROM twiggy.order_previews) AND NOT EXISTS(SELECT FROM twiggy.order_items) AND NOT EXISTS(SELECT FROM twiggy.order_events) AND NOT EXISTS(SELECT FROM twiggy.idempotency_records) AS safe`);
     check(clean.safe && clean.pid === role.pid);
     console.log(
-      "PASS: restricted login, RLS, two identity kinds, owned writes and clean pooled reuse.",
+      "PASS: restricted login, RLS, two identity kinds, owned writes, checkout immutability, duplicate prevention and clean pooled reuse.",
     );
   } finally {
     if (!released) client.release(true);

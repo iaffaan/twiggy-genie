@@ -1,5 +1,6 @@
+import { locked } from "../checkout/transaction.js";
 import { randomUUID } from "node:crypto";
-import { database, type Prisma } from "@twiggy/database";
+import { type Prisma } from "@twiggy/database";
 import type { Preference } from "@twiggy/shared";
 import type { CartDishRow, CartItemRow, CartRecord, CartRestaurantRow } from "./validation.js";
 
@@ -12,6 +13,7 @@ export type CartUpdateData = {
 };
 
 export type CartTx = {
+  db?: Prisma.TransactionClient;
   getOrCreateCart(userId: string): Promise<CartRecord>;
   listItems(cartId: string): Promise<CartItemRow[]>;
   findDishesByIds(dishIds: string[]): Promise<CartDishRow[]>;
@@ -26,12 +28,11 @@ export type CartTx = {
 export type CartStore = {
   transact<T>(
     owner: string,
-    options: { mutate: boolean },
+    _options: { mutate: boolean },
     fn: (tx: CartTx) => Promise<T>,
   ): Promise<T>;
 };
 
-const txOptions = { timeout: 20000, maxWait: 10000 };
 const maxRetries = 3;
 
 function isRetryableDbError(error: unknown): boolean {
@@ -40,8 +41,9 @@ function isRetryableDbError(error: unknown): boolean {
   return code === "P2034" || code === "40001" || code === "40P01";
 }
 
-function makeTxAdapter(tx: Prisma.TransactionClient): CartTx {
+export function makeTxAdapter(tx: Prisma.TransactionClient): CartTx {
   return {
+    db: tx,
     async getOrCreateCart(userId: string): Promise<CartRecord> {
       const existing = await tx.cart.findUnique({
         where: { user_id: userId },
@@ -195,19 +197,13 @@ function makeTxAdapter(tx: Prisma.TransactionClient): CartTx {
 export const prismaCartStore: CartStore = {
   async transact<T>(
     owner: string,
-    options: { mutate: boolean },
+    _options: { mutate: boolean },
     fn: (tx: CartTx) => Promise<T>,
   ): Promise<T> {
     let attempt = 0;
     while (true) {
       try {
-        return await database().$transaction(async (tx) => {
-          await tx.$queryRaw`SELECT set_config('twiggy.owner', ${owner}, true)`;
-          if (options.mutate) {
-            await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${owner}, 2))`;
-          }
-          return fn(makeTxAdapter(tx));
-        }, txOptions);
+        return await locked(owner, (tx) => fn(makeTxAdapter(tx)));
       } catch (error) {
         attempt += 1;
         if (attempt >= maxRetries || !isRetryableDbError(error)) throw error;
