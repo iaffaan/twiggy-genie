@@ -533,8 +533,126 @@ The project owner independently completed the following checks on `http://localh
   - Temporary token revoked (`HTTP 204`); dedicated server stopped; temporary config file deleted.
   - Inspector v2.20.0 **browser UI** remains unverified (`K29`).
 - **Phase 6D latency breakdown confirmed in code (`K30`, `DEC-076`):** `store.evaluation` (`6` sequential RTTs) + `context.loadProfile()` in `apps/server/src/mcp/tools.ts` (`4` redundant RTTs before cart ops because `cart.service` reloads `current()` under locks `1`/`2`) + `getOrCreateCart` in `packages/commerce/src/cart/repository.ts` (re-acquires advisory lock `2` and rechecks `cart.findUnique` inside an already locked transaction — `2` extra RTTs on empty-cart creation). No unsafe caching or lock changes introduced.
+```powershell
 git diff --check
 git status --short -uall
 git diff
 git diff --cached
 ```
+
+## Phase 6B-2A · P6B2A-001 · OpenAI Codex · 2026-12-24
+
+### Final verification recorded 2026-12-25
+
+The first full `npm.cmd run verify` stopped at TS2339 in the disconnect test. Parsing the SDK response with placeOutput before accessing orderId corrected the unsafe assumption about its type. The full rerun completed on 2026-12-24 with exit 0. Documentation, strict type checking, ESLint with zero warnings, Prettier, **314 tests across 12 files** and all production builds passed. No production change followed the live checks. The continuation collected the result and updated the records without creating further orders.
+
+`python scripts/analyze_dataset.py` regenerated the same report byte for byte. Documentation checks passed for 24 documents and 80 decisions. Reviewed the tracked diff and each new file. `git diff --check` passed with Windows line-ending notices, index empty, 25 modified files and three new files. A local scan compared configured private values and credential patterns against 145 Git-visible files and 16 built browser assets and checked for sensitive filenames. Zero matches. This scan excludes ignored private environment files as targets and cannot certify third-party host logging.
+
+### Evidence boundaries
+
+Recovered clean main at 535264184b933cbe2eb865f6893edb909986454d. Baseline `npm.cmd run test` passed all 293 existing tests in 11 files. The transport suite passed 21/21 against the six-name registry, including exact schema checks in SDK auto and legacy modes. New [checkout tests](../tests/mcp-checkout.test.ts) passed 21/21. These use official SDK clients against Express HTTP, a deterministic checkout clock, injected bearer lookups and a serialized transaction double. They exercise real checkout, cart, pricing, schemas and projections. Disconnect uses an HTTP request interrupted after the fixture commits and a keyed SDK retry. Registered positive reauthentication remains mocked in checkout.test.ts. These tests alone cannot establish PostgreSQL locking or human approval.
+
+Dedicated compiled loopback API on 127.0.0.1 port 46167 with SIMULATOR_ENABLED=false and restricted hosted runtime. Separate test processes overlapped. No application deployment.
+
+- `npm.cmd run test:mcp -- 46167` passed, two users, modern and legacy discovery of six, unauthorized and revoked access rejected. `npm.cmd run test:mcp:commerce -- 46167` passed two more identities, original Bengaluru matches, cart edits, isolation and negative paths. Both reported no outstanding tokens. No purchases.
+- `npm.cmd run test:mcp:checkout -- 46167` passed A–I. Two fresh Bengaluru veg peanut-excluding identities with INR 500 defaults. Missing confirmation denied. D0618 × 1, INR 272, ETA 27 min, version 1 preserved. Zero purchases before simulated host consent, foreign attempt hidden. Simultaneous different keys produced one PLACED receipt and one CONFIRMATION_ALREADY_USED. Owner history showed one order and tracking showed one PLACED event and a schedule. Empty cart v2. Unkeyed reuse denied. Matching replay on a new v3 cart returned the original receipt and preserved the cart. Changed payload conflicted. After editing to v4 the old preview failed CART_CHANGED. Eight servings at v5 required independent approval, INR 2,176 denied with HIGH_VALUE_APPROVAL_REQUIRED. Checked cart after failures, history counts one and zero, both tokens revoked and denied.
+- `node scripts/verify-checkout.mjs 46167` passed live REST A–K. A local orchestration error prevented the .ps1 wrapper from launching. Ran the underlying Node script directly. Post-write injected exception left 0 purchases, 0 lines and 0 PLACED events. Concurrent same-key placement yielded 1 of each. Separate process replay, profile change, high-value refusal and one-second expiry passed. One synthetic purchase, two tokens revoked and denied.
+
+### K30 timing samples
+
+End-to-end client wall milliseconds, one run, including per-request bearer authentication and hosted transaction latency. No connection setup or discovery time in the call samples. Timing groups are deliberately separate.
+
+| Call | n | Observations (ms) | Mean (ms) |
+| --- | ---: | --- | ---: |
+| preview_order | 3 | 4547, 5320, 6848 | 5571.7 |
+| place_order concurrent pair, one success and one spent ID | 2 | 8657, 9740 | 9198.5 |
+| Failed placement, sequential business denials | 5 | 3470, 4235, 4749, 3635, 6954 | 4608.6 |
+| Successful keyed replay | 1 | 3331 | 3331 |
+
+The pair is timed in completion order. The harness did not tag the winning sample separately. Sequential failures were foreign, spent, changed payload, stale cart and missing extra approval. Excludes missing-field validation. Small, overlapping runs are unsuitable for percentile or production claims. K30 remains open. Profile preloading before checkout would duplicate the locked current read. The two new adapters avoid that extra lookup. The six authentication round trips, older cart preload, empty-cart recheck and additional transaction queries remain Phase 6D measurement targets. Keep owner serialization and RLS.
+
+### Inspector CLI, separate from browser evidence
+
+Reused DEC-076's isolated Node v22.24.0 (valid Windows signature) and installed Inspector 2.20.0 launcher. Global Node remained v22.23.2. Invoked the official launcher in child processes using --cli with --transport http. Supplied private header and tool arguments over stdin to an in-process argv wrapper. Captured output privately, checked expected fields, printed only status, lengths and schema diagnostics. No saved bearer config. Authenticated tools/list --strict on 46167 exited 0 with all six strict input and output objects. Missing confirmation exited 5 (argument validation). Added eight D0618, previewed INR 2,176, received exit 5 with isError, HIGH_VALUE_APPROVAL_REQUIRED, identical error data in JSON text and _meta, no structuredContent. Cart retained. Set one serving, previewed v2, confirmed zero orders, simulated affirmative host consent and placed one INR 272 order. Confirmed one history entry and cart v3. Logout 204 and subsequent 401.
+
+A second discovery-only run isolated eight warning paths across add_to_cart and view_cart. Each warns for nullable restaurant.name, restaurant.isOpen, items[].name and items[].jainFriendly. The previous DEC-076 report named one example. No checkout warning or error. Preserve nullable replay fields and test explicit unions during Gemini schema conversion in Phase 7. Second logout 204 then 401. Inspector v2 browser UI and public TLS unverified. The owner's older v1 UI result covers the earlier four tools only.
+
+### Hosted data and cleanup
+
+Migration status failed inside the restricted network sandbox and passed with approved hosted access. Read-only comparison matched all 7 local migration SHA-256 checksums with finished, unrolled hosted rows before and after the checks. The first aggregate query lost identifier quoting in PowerShell (42703). Piping the Node audit script through stdin preserved quoting. db:verify matched all fields in 120 restaurants, 3,000 dishes, 25 per menu across 6 cities. test:runtime passed restricted login, RLS, both identity kinds, owned writes, immutability, duplicate prevention and clean pooled reuse with rollback.
+
+Between 17:19:00.366Z and 17:29:06.161Z, issued credentials increased from 142 to 152 and revoked from 135 to 145. The scoped read-only count confirmed **10 issued, 10 revoked** in this interval. Seven pre-existing rows without revocation were untouched. Orders and initial events each went from 14 to 17. Three distinct fresh synthetic owners each purchased one D0618 at INR 272. Three lines, three initial events and three stored delay arrays. No real registered order mutation, payment, migration or seed. Synthetic data persists under K24. Dedicated API drained and exited 0.
+
+### Checkout PowerShell
+
+From the repository root with the original data, existing dependencies, trusted CA and configured hosted credentials, run the following in terminal one. The server binds only loopback. Press Enter in this terminal to stop after all checks.
+
+```powershell
+npm.cmd run verify
+npm.cmd run db:migrate:status
+npm.cmd run db:verify
+npm.cmd run test:runtime
+node --input-type=module -e "import { startServer } from './apps/server/dist/runtime.js'; const { shutdown } = startServer({ ...process.env, PORT: '46167', SIMULATOR_ENABLED: 'false' }, undefined, '127.0.0.1'); process.stdin.once('data', async () => {process.stdin.pause(); await shutdown()}); process.once('SIGINT',shutdown)"
+```
+
+In terminal two, also at the root, use the same port. The final two live scripts each persist one simulated purchase on success. Avoid repeated runs for timing alone. A failing check should print a stage without credentials. Confirm logout before leaving the server.
+
+```powershell
+npm.cmd run test:mcp -- 46167
+npm.cmd run test:mcp:commerce -- 46167
+npm.cmd run test:mcp:checkout -- 46167
+node scripts/verify-checkout.mjs 46167
+git diff --check
+git status --short -uall
+git diff
+git diff --cached
+```
+
+For the optional separate Inspector CLI follow the [isolated launcher instructions](MCP.md#reproducible-inspector-v2-launch-isolated-node-v22240-without-modifying-global-nodejs) with 46167. Expect the six names and the cart warnings above. Use a fresh synthetic identity. Suppress raw tool output and supply private arguments in memory. Do not type credentials or confirmation values into command lines, terminal history or conversation. Revoke in a finally block. The independent CLI checkout adds a third synthetic purchase.
+
+## Phase 6B-2A · P6B2A-002 · Google Antigravity · 2026-12-25
+
+Independent engineering, checkout security, interoperability and completeness audit of `P6B2A-001` (OpenAI Codex). Zero critical/high/medium defects. Applied the empty-cart / unavailable-ETA / null-subtotal wording improvement in `apps/server/src/mcp/tools.ts` (`cartResult`, `DEC-081`) and added a regression test in `tests/mcp-commerce.test.ts` (`314` → `315` tests).
+
+### Owner-performed verification (`46167`)
+
+Recorded separately from Codex and Antigravity executions. Do not invent additional logs or screenshots.
+
+- **`npm.cmd run test:mcp -- 46167`:** PASS — two identities, 2025 initialization, 2026 discovery, six tools, concurrent access and independent revocation; `No outstanding issued tokens`.
+- **`npm.cmd run test:mcp:commerce -- 46167`:** PASS — commerce and revocation; `No outstanding issued tokens`.
+- **`npm.cmd run test:mcp:checkout -- 46167`:** PASS — checkout `A–I`, **1** synthetic order and revocation; `No outstanding issued tokens`.
+- **Owner-observed checkout timings (ms, `46167`):** `add_to_cart`: `[6623, 6267, 5499, 6379]`; `preview_order`: `[4507, 3830, 5006]`; `failedPlacement`: `[3051, 3009, 2796, 3302, 5061]`; `view_cart`: `[6508, 5285, 4730, 5156, 5596]`; `place_order`: `[5615, 6573]`; `idempotentReplay`: `[3361]`.
+- **Owner-performed MCP Inspector v2.20.0 browser UI** (`http://localhost:46167/mcp`, Streamable HTTP, per-server `Authorization: Bearer` header configured after initial OAuth dynamic client registration returned HTTP `404`; connected, initialized, 6 tools discovered, negotiated protocol `2025-11-25`):
+  - **Scenario A — Cart addition (supplied output):** `D0618` / `R025`, qty `1`, unit INR `272`, total INR `272`, ETA `27` min, cart version `1`, default budget INR `500`, effective diet `veg`, excluded allergen `peanut`, `checkoutEligible: true`.
+  - **Scenario B — Preview (supplied output):** Itemized price, delivery INR `0`, total INR `272`, ETA `27` min, UTC expiration, explicit confirmation instruction.
+  - **Scenario C — Invalid confirmation (supplied output):** `INVALID_CONFIRMATION` — `Confirmation unavailable. Request a new preview.`
+  - **Scenario D — Successful placement (supplied summary):** Owner deliberately confirmed and placed **1** simulated INR `272` purchase; a genuine order ID was returned (actual order ID, confirmation ID and token intentionally omitted).
+  - **Scenario E — Confirmation reuse (owner-confirmed verbally):** Previously consumed confirmation rejected.
+  - **Scenario F — Automatic cart clearing (supplied output):** Cart `v2`, INR `0`, ineligible for preview (then prompted the `DEC-081` empty-cart wording improvement).
+  - **Scenario G — High-value cart (supplied output):** `D0618` qty `8`, cart `v3`, total INR `2,176`, warnings `DEFAULT_BUDGET_EXCEEDED` and `HIGH_VALUE_APPROVAL_REQUIRED`.
+  - **Scenario H — High-value preview (supplied summary):** Preview correctly indicated independent approval required above INR `2,000`.
+  - **Scenario I — Unauthorized high-value placement (supplied output):** `HIGH_VALUE_APPROVAL_REQUIRED` — `Independent approval above INR 2000 is required and unavailable through this bearer connection.`
+  - **Scenario J — Cart preservation (owner-confirmed verbally):** Rejected placement preserved the INR `2,176` cart at `v3`.
+  - **Manual browser token cleanup:** Not claimed — requires separate owner confirmation.
+
+### Antigravity independent verification (`P6B2A-002`)
+
+- **Hygiene & diff audit:** `git status --short -uall` (`25` modified tracked, `3` untracked, `0` staged), `git diff --check` clean (Windows CRLF notices only), zero `TODO`/`FIXME`/`HACK`/`XXX`/placeholder markers, zero `.skip`/`.only` tests, zero unintended `console.log` calls in production/test code.
+- **`npm.cmd run verify`:** PASS (`24 documents, 80 decisions checked` before `P6B2A-002` doc edits, strict `typecheck` across 5 workspaces, `eslint . --max-warnings 0`, Prettier `format:check`, **12 test files / 315 tests passed** including the new `cartResult` wording regression test, full builds including Next.js `16.5.3` Turbopack).
+- **`npm.cmd run db:migrate:status`, `db:verify`, `test:runtime`:** PASS (`120` restaurants, `3,000` dishes, `6` cities, `25`/menu, `diets`, `allergens`, `closed: 9`, `zero: 430`, `suspicious: 8` all exact; restricted login, RLS, two identity kinds, owned writes, checkout immutability, duplicate prevention and clean pooled reuse).
+- **Live compiled API (`127.0.0.1:46168`, `SIMULATOR_ENABLED=false`, drained and exited `0`):**
+  - `npm.cmd run test:mcp -- 46168`: PASS (`No outstanding issued tokens`). Ms: `issue [1918, 1741]`, `firstLegacyConnect [2582]`, `firstList [2686]`, `warmLegacyConnect [2984, 3382]`, `warmList [1397, 1118]`, `modernConnect [1430]`, `modernList [1090]`, `authenticatedMe [1484, 1381, 1245]`, `concurrentLegacy [1561, 1128]`, `concurrentModern [1566, 1062]`, `dbHealth [194, 186]`, `survivingList [1376]`.
+  - `npm.cmd run test:mcp:commerce -- 46168`: PASS (`No outstanding issued tokens`). Ms: `issue [1826, 1506]`, `modernConnect [1424]`, `list [1407]`, `search_restaurants [4326, 4590, 4129]`, `get_menu [4789, 4314, 3959, 4049]`, `add_to_cart [7784, 5858, 6776, 5296]`, `view_cart [5886, 5531, 5040, 4644]`, `replay [4854]`, `rejectedEdit [4961, 5547, 5757, 6398]`, `legacyConnect [2585]`, `legacyList [2783]`, `secondUser [5326, 6879, 5971, 5362, 4800, 5239]`.
+  - `npm.cmd run test:mcp:checkout -- 46168`: PASS (`checkout A–I`, **1** synthetic INR `272` order, `No outstanding issued tokens`). Ms: `issue [1777, 1855]`, `modernConnect [1313]`, `legacyConnect [3169]`, `list [3645]`, `legacyList [1378]`, `add_to_cart [7096, 6719, 7208, 6400]`, `preview_order [4890, 4653, 4781]`, `failedPlacement [3264, 2756, 2553, 3588, 4674]`, `view_cart [6097, 6046, 5811, 5262, 5581]`, `place_order [6730, 7983]`, `idempotentReplay [2975]`.
+  - `scripts/verify-commerce.ps1 -Port 46168`: PASS (`7` profiles across `6` cities, `7` tokens revoked).
+  - `scripts/verify-cart.ps1 -Port 46168`: PASS (Scenarios `A–K`, concurrent adds `qty=3 v3`, restaurant race `200,409`).
+- **Inspector v2.20.0 CLI (`127.0.0.1:46168`, isolated Node `v22.24.0`, global Node `v22.23.2` untouched, `0` orders):**
+  - `UNAUTH` (`--method tools/list`): exit `3` (`auth_required`).
+  - `STRICT_LIST` (`--method tools/list --strict`): exit `0`, discovered `add_to_cart,get_menu,place_order,preview_order,search_restaurants,view_cart`, exact stderr summary **`0 errors, 8 warnings across 2 tools`** (`add_to_cart` and `view_cart` each warn on `outputSchema.properties.restaurant.anyOf[0].properties.{name,isOpen}` and `outputSchema.properties.items.items.properties.{name,jainFriendly}`; `0` warnings on `search_restaurants`, `get_menu`, `preview_order`, `place_order`).
+  - `VIEW_CART` (empty cart): exit `0`, `version: 0`, `etaMinutes: null`, text `"Cart v0 • INR 0 • Cart is empty. Ineligible for preview."`, `hasUnknown: false`.
+  - Both temporary CLI tokens revoked (`HTTP 204`, post-logout `GET /api/auth/me` `HTTP 401`).
+- **Read-only hosted Supabase pre/post delta (`2026-12-24T20:56:19.827Z` → `2026-12-24T21:09:10.053Z`):**
+  - Migrations: `7/7` local ↔ hosted LF SHA-256 checksums match before and after.
+  - Catalogue: `120` restaurants and `3,000` dishes unchanged.
+  - Evaluation tokens: `issued` `159`→`180` (`+21`), `revoked` `152`→`173` (`+21`; **21/21 = 100% session cleanup**, pre-existing unrevoked count stays `7`).
+  - Orders: `19`→`20` (**+1** synthetic INR `272` order, `status: "PLACED"`, `nextStatus: "ACCEPTED"`, `1` initial `PLACED` event; `placed_events` `19`→`20`).

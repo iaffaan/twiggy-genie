@@ -40,7 +40,21 @@ const messages = new Map(
     DISH_NOT_FOUND: "No accessible dish.",
     DISH_UNAVAILABLE: "Review unavailable dishes.",
     NOT_FOUND: "No accessible match.",
-    PRICE_CHANGED: "Review current prices.",
+    EMPTY_CART: "Add an eligible dish before requesting a preview.",
+    INVALID_CONFIRMATION: "Confirmation unavailable. Request a new preview.",
+    CONFIRMATION_REQUIRED: "Supply the confirmation from the latest preview.",
+    CONFIRMATION_ALREADY_USED:
+      "Already placed. Check the original receipt or repeat the exact keyed request.",
+    CONFIRMATION_EXPIRED: "Confirmation expired. Review a fresh preview and confirm again.",
+    PREVIEW_INVALIDATED: "Preview replaced. Review the latest preview and confirm again.",
+    CART_CHANGED: "Cart changed. Review a fresh preview and confirm again.",
+    PROFILE_CHANGED: "Profile changed. Review a fresh preview and confirm again.",
+    ADDRESS_CHANGED: "Destination changed. Review a fresh preview and confirm again.",
+    PRICE_CHANGED: "Order terms changed. Review a fresh preview and confirm again.",
+    HIGH_VALUE_APPROVAL_REQUIRED:
+      "Independent approval above INR 2000 is required and unavailable through this bearer connection.",
+    HIGH_VALUE_APPROVAL_EXPIRED:
+      "Approval expired. Request a fresh preview and independent approval.",
     CANCELLED: "Request cancelled. Check the cart before retrying.",
   }),
 );

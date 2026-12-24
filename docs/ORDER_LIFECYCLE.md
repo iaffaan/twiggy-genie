@@ -142,3 +142,7 @@ Audit performed by Google Antigravity (Gemini Helium, Extra High) against actual
 | Zero new dependencies & clean migrations | `package.json`, `package-lock.json`, `.gitattributes`, `20261224000400_order_lifecycle`, `20261224000500_lifecycle_guards` | 7/7 hosted migrations finished, unrolled back, matching LF SHA-256 | `npm.cmd run verify` (`254` tests, build, lint, format, typecheck, docs) | `db:migrate:status`, `db:verify` (120 restaurants, 3,000 dishes) | PASS | None |
 | SSE / WebSocket live streaming, MCP tools, Gemini agent, frontend redesign | Out of scope per Phase 5C boundary | N/A | N/A | N/A | DEFERRED BY DESIGN | Planned for Phases 6–9 |
 | External high-value MCP approval (`DEC-053`) | Preserved intact | Existing Phase 5B checks unchanged | Phase 5B `checkout.test.ts` passing | Owner previously verified refusal above ₹2,000 | DEFERRED BY DESIGN | Phase 6 design/test requirement (`K23`) |
+
+## MCP purchase handoff · P6B2A-001
+
+place_order returns the immutable PLACED receipt projected to public fields. It remains PLACED on a keyed replay even if a worker has advanced the order. The same checkout transaction creates the first event and freezes the next ACCEPTED instant and stage delays. Disabling a local poller leaves the schedule intact and does not stop other workers. The live SDK verifier reads existing owner-scoped REST history and tracking to count orders and initial events. No lifecycle tool is registered yet. Phase 6B-2B covers track_order and cancel_order.

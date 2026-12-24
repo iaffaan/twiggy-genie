@@ -520,3 +520,29 @@ it("allowlists conflict metadata by code and suppresses unknown commerce details
     "INTERNAL_ERROR",
   );
 });
+it("formats empty, unavailable and priced cart summaries cleanly without changing null ETA", async () => {
+  const { a, call } = await setup();
+  const text = (r: Awaited<ReturnType<typeof call>>) =>
+    (r.content as { type: string; text: string }[])[0]!.text;
+  const empty = await call("view_cart");
+  expect(empty.structuredContent).toMatchObject({ version: 0, itemCount: 0, etaMinutes: null });
+  expect(text(empty)).toBe("Cart v0 • INR 0 • Cart is empty. Ineligible for preview.");
+  const priced = await call("add_to_cart", { dishId });
+  expect(priced.structuredContent).toMatchObject({ version: 1, etaMinutes: 15, total: 272 });
+  expect(text(priced)).toContain("Cart v1 • INR 272 • 15 min. Eligible for preview only.");
+  expect(text(priced)).toContain(`${dishId} × 1 • INR 272`);
+  a.f.db.dishes = [];
+  const stale = await call("view_cart");
+  expect(stale.structuredContent).toMatchObject({
+    version: 1,
+    itemCount: 1,
+    etaMinutes: null,
+    items: [{ dishId, subtotal: null }],
+  });
+  expect(text(stale)).toContain("ETA unavailable. Ineligible for preview.");
+  expect(text(stale)).toContain(`${dishId} × 1 • price unavailable`);
+  expect(text(stale)).not.toContain("unknown");
+  const cleared = await call("add_to_cart", { action: "clear" });
+  expect(cleared.structuredContent).toMatchObject({ version: 2, itemCount: 0, etaMinutes: null });
+  expect(text(cleared)).toBe("Cart v2 • INR 0 • Cart is empty. Ineligible for preview.");
+});

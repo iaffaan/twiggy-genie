@@ -1,4 +1,4 @@
-# Progress · P6B1-002
+# Progress · P6B2A-002
 
 Use [ ] pending, [~] in progress, [!] blocked, [x] completed and [v] verified. Verification requires evidence for the specific check.
 
@@ -28,7 +28,10 @@ Use [ ] pending, [~] in progress, [!] blocked, [x] completed and [v] verified. V
 - [v] P6A-002 independent audit, owner `46161` + `274`-test record, Antigravity `46162` SDK v2 check, Inspector v1.0.9 CLI check (`2.20.0` UI/CLI remains pending compatible Node), 6-RTT latency analysis (`DEC-071`) and Git checkpoint on `main`. See [HANDOFF.md](HANDOFF.md).
 - [v] P6B1-001 discovery, menus, cart edits and view. 293 tests, hosted SDK, Inspector 1.0.9 CLI, REST, catalogue and RLS checks passed. [Evidence](TESTING.md) and [matrix](MCP.md#phase-6b-1-requirement-traceability). Browser Inspector pending under K29.
 - [v] P6B1-002 independent audit, owner `46164` (`test:mcp`, `test:mcp:commerce` ×2, `16.805s` baseline, Inspector v1.0.9 browser UI 12 scenarios), Antigravity `46165` SDK + REST regressions, **Inspector v2.20.0 CLI** (`--strict` exit `0`, 10 checks, isolated SHA-256-verified Node `v22.24.0`), `DEC-076` and Git checkpoint on `main`. Inspector v2.20.0 browser UI remains open (`K29`). See [HANDOFF.md](HANDOFF.md).
-- [ ] Phase 6B-2 remaining four tools and external approval.
+- [v] P6B2A-001 verified with six production tools and 314 tests across 12 files. Live SDK, REST, Inspector v2 CLI, catalogue, checksum and runtime checks passed. See [traceability](MCP.md#phase-6b-2a-requirement-traceability) and [evidence](TESTING.md#phase-6b-2a--p6b2a-001--openai-codex--2026-12-24). All 10 temporary credentials revoked. Three synthetic purchases retained.
+- [v] P6B2A-002 independent audit, owner `46167` SDK + **Inspector v2.20.0 browser UI** (`2025-11-25`, Scenarios A–J), empty-cart summary UX fix (`DEC-081`), `315/315` tests across 12 files, `46168` live SDK/REST/Inspector v2.20.0 CLI (`21/21` tokens revoked, `1` synthetic INR `272` order, `7/7` matching checksums), secret scan and Git checkpoint on `main`. `K23`, `K24`, `K28`, `K29` (public TLS / other clients), `K30` remain open. See [HANDOFF.md](HANDOFF.md).
+- [ ] Phase 6B-2B tracking and cancellation adapters.
+- [ ] Phase 6B-2C external approval, including enrollment security review and real-host tests.
 - [ ] Phase 7 agent and context.
 - [ ] Phase 8 web interface.
 - [ ] Phase 9 tracking and memory.

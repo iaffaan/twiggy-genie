@@ -1,4 +1,4 @@
-// Live test, loopback only. Use an already-running Twiggy API. No orders or diagnostic tools.
+// Live test, loopback only. Only --checkout makes a synthetic purchase.
 import process from "node:process";
 import console from "node:console";
 import { performance } from "node:perf_hooks";
@@ -6,7 +6,10 @@ import { URL } from "node:url";
 import { randomBytes } from "node:crypto";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 
-const port = Number((process.argv[2] === "--commerce" ? process.argv[3] : process.argv[2]) ?? 4000);
+const mode = process.argv[2];
+const port = Number(
+  (mode === "--commerce" || mode === "--checkout" ? process.argv[3] : mode) ?? 4000,
+);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid local port");
 const base = "http://127.0.0.1:" + port;
 const endpoint = new URL("/mcp", base);
@@ -38,8 +41,8 @@ async function api(path, token, body, status = 200) {
   check(response.status === status);
   return status === 204 ? undefined : response.json();
 }
-async function issue() {
-  const data = await timed("issue", () => api("/api/eval/token", null, profile));
+async function issue(input = profile) {
+  const data = await timed("issue", () => api("/api/eval/token", null, input));
   check(typeof data.token === "string" && /^tg_eval_[\w-]{43}$/.test(data.token));
   issued.add(data.token);
   check(Object.keys(data).length === 1);
@@ -90,7 +93,7 @@ async function list(client, label) {
     tools
       .map((t) => t.name)
       .sort()
-      .join() === "add_to_cart,get_menu,search_restaurants,view_cart",
+      .join() === "add_to_cart,get_menu,place_order,preview_order,search_restaurants,view_cart",
   );
   check(
     tools.every(
@@ -100,9 +103,13 @@ async function list(client, label) {
 }
 try {
   check((await api("/health")).service === "twiggy-api");
-  if (process.argv[2] === "--commerce") {
-    const { verifyCommerce } = await import("./verify-mcp-commerce.mjs");
-    await verifyCommerce({
+  if (mode === "--commerce" || mode === "--checkout") {
+    const verify =
+      mode === "--commerce"
+        ? (await import("./verify-mcp-commerce.mjs")).verifyCommerce
+        : (await import("./verify-mcp-checkout.mjs")).verifyCheckout;
+    await verify({
+      api,
       issue,
       revoke,
       denied,
@@ -114,7 +121,13 @@ try {
         stage = name;
       },
     });
-    console.log("PASS commerce and revocation. Milliseconds", samples);
+    console.log(
+      mode === "--commerce"
+        ? "PASS commerce and revocation."
+        : "PASS checkout A–I, one synthetic order and revocation.",
+      "Milliseconds",
+      samples,
+    );
   } else {
     stage = "unauthorized requests";
     await denied();
@@ -157,7 +170,7 @@ try {
     await revoke(b);
     await denied(b);
     console.log(
-      "PASS two identities, 2025 initialization, 2026 discovery, four tools, concurrent access and independent revocation. Milliseconds",
+      "PASS two identities, 2025 initialization, 2026 discovery, six tools, concurrent access and independent revocation. Milliseconds",
       samples,
     );
   }

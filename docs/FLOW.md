@@ -676,3 +676,58 @@ Paths are relative to apps/server/src unless specified. The original Phase 6A bo
 ## P6B1-002 independent audit · Google Antigravity · 2026-12-24
 
 Re-verified every Phase 6B-1 execution path against source (`apps/server/src/app.ts`, `mcp/{server,tools,schemas,results}.ts`, `packages/shared/src/{commerce,cart}.ts`, `packages/commerce/src/{index,cart/pricing,cart/validation,cart/repository}.ts`, `scripts/{verify-mcp,verify-mcp-commerce}.mjs`, `tests/{expected-dishes,mcp-client,mcp,mcp-commerce,sample-intent}.test.ts`). Confirmed `tools.ts` `run()` executes `context.loadProfile()` (`4` RTTs) prior to `cart.*` which reloads `current()` inside `locked()` (`1` then `2`), and `repository.ts` `getOrCreateCart()` re-acquires lock `2` and rechecks `cart.findUnique` (`2` extra RTTs on empty cart). Recorded as Phase 6D targets (`K30`, `DEC-076`). Confirmed `catalogueLabel` drops `0` restaurants, cuisines or dishes on the real dataset. No production files modified during `P6B1-002`.
+
+## Checkout adapter flow
+
+### P6B2A-001 session · OpenAI Codex · 2026-12-24
+
+- Files created — apps/server/src/mcp/checkout.ts, scripts/verify-mcp-checkout.mjs and tests/mcp-checkout.test.ts.
+- Files modified — app.ts, mcp/server.ts, tools.ts, schemas.ts and results.ts under apps/server/src, scripts/verify-mcp.mjs, package.json, tests/mcp.test.ts and the [document inventory](CHANGELOG.md).
+- Functions added and modified — see below. No service, REST route, library, schema migration or worker change.
+- Previous execution flow — four authenticated commerce adapters. Updated flow — same discovery, menu and cart paths plus two direct checkout service calls. Test registrars still replace production registration.
+- Reason — M3 confirmation and M5 safety through existing checkout. DEC-077 through DEC-080. [Inputs and outcomes](MCP.md#checkout-over-mcp).
+- Actual verification — SDK auto and legacy discovery, fixture and live scenarios, REST rollback, isolated Inspector CLI, hosted checksums, catalogue and runtime regression. See [evidence](TESTING.md#phase-6b-2a--p6b2a-001--openai-codex--2026-12-24).
+
+```mermaid
+flowchart TD
+  POST[Express /mcp] --> Auth[Host, Origin, limits and evaluationIdentity]
+  Auth -->|denied| Stop[HTTP failure before dispatch]
+  Auth -->|verified| SDK[Request-local SDK and six registered tools]
+  SDK --> Input{Strict arguments}
+  Input -->|invalid| Reject[SDK validation error]
+  Input -->|checkout| Guard[Check HTTP and SDK signals]
+  Guard --> Lock[Set owner, lock profile then cart]
+  Lock -->|preview| Snap[Load current snapshot and safety]
+  Snap --> Issue[Invalidate previous pending preview and store digest]
+  Lock -->|place| Replay{Matching key and fingerprint}
+  Replay -->|yes| Receipt[Frozen PLACED receipt]
+  Replay -->|miss| Resolve[Check owner, expiry, snapshot, amount and proof]
+  Resolve --> Buy[Consume once, persist order, schedule, lines and PLACED event]
+  Buy --> Reset[Delete bought lines, reset cart, increment version and save optional replay]
+  Reset --> Receipt
+  Issue --> Output[Commit, project public fields, validate and respond]
+  Receipt --> Output
+  Lock -. transaction error .-> Failure[Rollback, fixed code, JSON text and metadata]
+```
+
+Paths below are relative to apps/server/src. Commerce paths start at packages/commerce/src. [Existing transaction detail](#p5b--2026-12-24--codex) also applies.
+
+| File and function | Purpose and inputs | Returns | Caller and calls | Storage and side effects | Errors |
+| --- | --- | --- | --- | --- | --- |
+| app.ts createApp and mcp/http.ts processRequest | Config, services and request | Express app and response | startServer → createApp → mcpEndpoint → evaluationIdentity → store.evaluation | Lookup digest, expiry, revocation and active owner under transaction-local RLS. Strip bearer and cookies from SDK request | Deny before tool dispatch. Deadline and close abort HTTP signal |
+| mcp/server.ts createMcpServer and tools.ts commerceTools | Version, authenticated context and optional services | Request-local registry | Handler factory invokes registrar, which composes checkoutTools | Same checkout instance as orderRoutes. No internal HTTP or direct Prisma calls | Unknown tool is an SDK error |
+| mcp/checkout.ts checkoutTools and invoke | SDK, context, parsed arguments, SDK signal and work | Tool result | registerTool uses schemas.ts previewInput and placeInput. invoke calls preview or place | Both abort signals checked immediately before starting service. No preliminary profile transaction | SDK rejects missing or forged arguments. CANCELLED before work. Later disconnect leaves outcome uncertain |
+| preview_order callback and commerce checkout/service.ts preview | Verified user and optional expectedVersion | Expiring preview | Map to expectedCartVersion → locked → snapshot → invalidate old previews → secret → display | Set local owner, take locks 1 and 2, save digest and binding. No purchase, cart change or consent | Version mismatch, empty or unsafe cart, incomplete delivery or save failure rolls back |
+| Commerce checkout/preview.ts snapshot | Transaction, identity, policy, optional expected version and prior preview | Current state and binding | preview and resolve → current, makeTxAdapter, effectiveCartRestrictions, buildCartResponse, assertProposedCart | Read owner, profile, address, scoped cart, sorted rows, restaurant and dishes. Recalculate fees, prices, budget, eligibility and ETA. Compare revisions and restrictions | Reject changes before consumption, including price or unsafe menu |
+| place_order callback and commerce checkout/transaction.ts replay | Identity, private confirmation and separate optional key | Original or newly committed receipt | place → confirmation → locked → replay → resolve on miss | Owner and operation scoped key hash with confirmation digest fingerprint. Parse stored success before any newer cart access | Expired or mismatched key conflicts. Missing key still requires single consumption |
+| Commerce checkout/service.ts resolve, place and purchase | Owned digest and validated live state | Frozen PLACED receipt | Resolve pending preview and deadline before and after snapshot. Check amount and proof, conditional updateMany → purchase → deleteAllItems → updateCart → optional replay insert | One transaction consumes preview, stores frozen address and prices, schedule, lines and first event, checks deleted count, resets restrictions and advances version | Foreign equals unknown. Reject spent, expired, replaced, changed or unapproved. Any transaction exception rolls back all writes |
+| mcp/checkout.ts summary and callbacks | Parsed preview or receipt | Validated structuredContent and text | catalogueLabel, previewOutput or placeOutput, results.ts toolResult | Allowlisted summary, no raw descriptions or private address. Only structured preview carries confirmation | Post-commit response failure cannot undo a purchase |
+| mcp/results.ts toolFailure | Unknown caught error | isError, code, JSON text and _meta.error | invoke catches domain and unexpected failures | No DB or logs. Existing detail schemas only | Unknown failures yield INTERNAL_ERROR. No error structuredContent |
+| scripts/verify-mcp.mjs issue, list, timed and scripts/verify-mcp-checkout.mjs verifyCheckout, call, history, reject | Loopback port and common live helpers | Samples, stage and process exit | test:mcp:checkout → issue → connect → list → SDK calls. REST history and tracking observe results | Two synthetic users, one successful purchase. revoke and denied on success, common finally closes clients and attempts remaining revocations | Mismatch stops the run. No private results printed |
+
+### P6B2A-002 independent audit · Google Antigravity · 2026-12-25
+
+- Files modified — `apps/server/src/mcp/tools.ts` (`cartResult` empty-cart / unavailable ETA / null subtotal wording only), `tests/mcp-commerce.test.ts` (added 1 regression test: `314` → `315`), and Phase 6B-2A docs listed in [CHANGELOG.md](CHANGELOG.md).
+- Functions reviewed — `apps/server/src/mcp/checkout.ts` (`checkoutTools`, `invoke`, `summary`), `apps/server/src/mcp/{tools,schemas,results,server,http}.ts`, `apps/server/src/app.ts`, `packages/commerce/src/checkout/{service,preview,transaction}.ts`, `packages/shared/src/checkout.ts`, `scripts/verify-mcp{,-commerce,-checkout}.mjs`, `tests/mcp{,-commerce,-checkout}.test.ts`.
+- Flow change — `tools.ts` `cartResult()` now formats `etaMinutes === null` as `"Cart is empty"` when `itemCount === 0` and `"ETA unavailable"` when `itemCount > 0`, and formats `item.subtotal === null` as `"price unavailable"`, keeping `structuredContent.etaMinutes` and `item.subtotal` as `null` (`DEC-081`). Checkout, locking, confirmation, replay, high-value refusal and lifecycle handoff paths are unchanged.
+- Actual verification — `npm.cmd run verify` (`315/315` tests across 12 files, builds, lint, format, typecheck, docs), `db:migrate:status`, `db:verify`, `test:runtime`, live `46168` (`test:mcp`, `test:mcp:commerce`, `test:mcp:checkout`, `verify-commerce.ps1`, `verify-cart.ps1`, Inspector v2.20.0 CLI `--strict` + `view_cart`), read-only hosted audit (`7/7` checksums, `21/21` tokens revoked, `1` synthetic INR `272` order). Owner separately verified `46167` SDK scripts and Inspector v2.20.0 browser UI (Scenarios A–J). See [TESTING.md](TESTING.md#phase-6b-2a--p6b2a-002--google-antigravity--2026-12-25).

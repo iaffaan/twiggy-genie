@@ -25,6 +25,7 @@ import {
   type Edit,
 } from "./schemas.js";
 import { catalogueLabel, toolFailure, toolResult } from "./results.js";
+import { checkoutTools } from "./checkout.js";
 
 const read = {
   readOnlyHint: true,
@@ -114,26 +115,35 @@ function cartResult(value: CartResponse) {
     warnings: warnings.map(({ code, dishId }) => ({ code, dishId })),
   });
   const status = data.checkoutEligible ? "Eligible for preview only." : "Ineligible for preview.";
+  const eta =
+    data.etaMinutes !== null
+      ? data.etaMinutes + " min"
+      : data.itemCount === 0
+        ? "Cart is empty"
+        : "ETA unavailable";
   return toolResult(
     data,
     [
-      "Cart v" +
-        data.version +
-        " • INR " +
-        data.total +
-        " • " +
-        (data.etaMinutes ?? "unknown") +
-        " min. " +
-        status,
+      "Cart v" + data.version + " • INR " + data.total + " • " + eta + ". " + status,
       ...items.map(
-        (item) => item.dishId + " × " + item.quantity + " • INR " + (item.subtotal ?? "unknown"),
+        (item) =>
+          item.dishId +
+          " × " +
+          item.quantity +
+          " • " +
+          (item.subtotal !== null ? "INR " + item.subtotal : "price unavailable"),
       ),
       ...warnings.map((w) => w.code),
     ].join("\n"),
   );
 }
 
-export function commerceTools(search = catalogue(), cart = createCartService()): RegisterTools {
+export function commerceTools(
+  search = catalogue(),
+  cart = createCartService(),
+  orders?: Parameters<typeof checkoutTools>[0],
+): RegisterTools {
+  const registerCheckout = checkoutTools(orders);
   return (server, context) => {
     server.registerTool(
       "search_restaurants",
@@ -298,5 +308,6 @@ export function commerceTools(search = catalogue(), cart = createCartService()):
       (_args, ctx) =>
         run(context, ctx.mcpReq.signal, async (profile) => cartResult(await cart.getCart(profile))),
     );
+    registerCheckout(server, context);
   };
 }

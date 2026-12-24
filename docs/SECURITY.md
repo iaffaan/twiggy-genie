@@ -100,3 +100,13 @@ Only known business codes receive fixed messages. Conflict schemas strip unexpec
 ### P6B1-002 independent audit · Google Antigravity · 2026-12-24
 
 Verified strict schemas reject forged owner/price/approval fields and invalid action combinations; `toolFailure()` strips unallowlisted keys and omits `structuredContent` on errors while keeping full safe JSON in `content` and `_meta.error`; `effectiveDiet`/`excludedAllergens` stay optional for historical replay compatibility; Inspector v2.20.0 CLI rejected unauthenticated requests (`exit=3 auth_required`) and returned `isError: true` (`exit=5`) for budget, allergen and diet rejections with zero leakage. No production code modified.
+
+## MCP confirmation boundary · P6B2A-001
+
+Treat structuredContent.confirmationId and the corresponding place_order input as private bearer-bound capabilities. The response text, errors, placement receipt, request metadata logs, storage and replay body exclude the raw ID. Never put it in query strings, traces, telemetry, frontend logs, screenshots or model-visible conversation. Trusted hosts should retain it server-side and bind a fresh user action to the displayed terms. A third-party host can forward structured data and arguments to a model or its logs. The MCP server cannot enforce downstream redaction. A valid ID shows access to an active preview. It cannot authenticate a human decision.
+
+Checkout returns a city and simulation flag only. Street, label and coordinates are omitted. Menu text and display names have no authority. Both request signals are checked before starting service work. Losing the connection can leave a committed purchase. Recover using the same key and input. A fresh preview after an uncertain outcome risks a new transaction. Resolve the earlier outcome first. Never infer extra approval from retries. External high-value completion is blocked until the independently reviewed [6B-2C flow](MCP.md#dec-053--separate-human-approval-above-inr-2000).
+
+### P6B2A-002 independent audit · Google Antigravity · 2026-12-25
+
+Independently confirmed `confirmationId` stays out of `content`, receipts, logs, storage and replay bodies; `owner` + `digest` equality hides foreign and unknown IDs behind `INVALID_CONFIRMATION`; `place()` atomically consumes confirmations under profile (`1`) and cart (`2`) locks, verifies `deleteAllItems` count, resets cart/restrictions and stores replay rows; `> INR 2,000` remains fail-closed without independent registered approval (`DEC-053`, `DEC-070`, `K23`). No production security logic modified; `DEC-081` adjusted human-readable empty-cart/null-subtotal text only.

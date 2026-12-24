@@ -13,6 +13,9 @@ import {
   discoveryResponseSchema,
   idempotencyKeySchema,
   menuResponseSchema,
+  placementInput,
+  previewResponse,
+  receiptSchema,
   preferences,
   restaurantId,
   sortSchema,
@@ -84,6 +87,21 @@ export const menuInput = z
   .partial()
   .extend({ restaurantId });
 export const viewInput = z.strictObject({}, strict);
+export const previewInput = z.strictObject(
+  { expectedVersion: cartVersionSchema.optional() },
+  strict,
+);
+export const placeInput = z.strictObject(
+  {
+    confirmationId: placementInput.shape.confirmationId.describe(
+      "Private ID from the latest approved preview. Keep out of text and logs.",
+    ),
+    idempotencyKey: idempotencyKeySchema
+      .optional()
+      .describe("One key per intended purchase. Retry the exact request if the response is lost."),
+  },
+  strict,
+);
 export const editInput = z
   .strictObject(
     {
@@ -154,3 +172,25 @@ export const cartOutput = cartResponseSchema.omit({ id: true }).extend({
     .boolean()
     .describe("Eligible to request a checkout preview only. Never purchase authorization."),
 });
+
+const orderSummary = {
+  currency: z.literal("INR"),
+  delivery: previewResponse.shape.delivery.omit({ label: true }),
+  items: z
+    .array(
+      previewResponse.shape.items.element.pick({
+        dishId: true,
+        name: true,
+        quantity: true,
+        unitPrice: true,
+        subtotal: true,
+      }),
+    )
+    .min(1),
+};
+export const previewOutput = previewResponse.extend({
+  ...orderSummary,
+  warnings: cartOutput.shape.warnings,
+  confirmationInstructions: z.string().min(1),
+});
+export const placeOutput = receiptSchema.extend(orderSummary);

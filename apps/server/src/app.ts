@@ -5,6 +5,7 @@ import { cartRoutes } from "./cart.js";
 import { commerceRoutes } from "./commerce.js";
 import { identityRoutes, type Services } from "./auth/routes.js";
 import { ping } from "@twiggy/database";
+import { checkout } from "@twiggy/commerce";
 import express, { type ErrorRequestHandler, type Response } from "express";
 import helmet from "helmet";
 import cors from "cors";
@@ -34,7 +35,7 @@ export function createApp(
   services?: Services,
   search?: Parameters<typeof commerceRoutes>[1],
   cart?: Parameters<typeof cartRoutes>[1],
-  orders?: Parameters<typeof orderRoutes>[2],
+  orders = checkout(),
   lifecycle?: Parameters<typeof orderRoutes>[3],
 ) {
   const app = express();
@@ -54,7 +55,10 @@ export function createApp(
     next();
   });
   app.use(helmet());
-  app.all("/mcp", ...mcpEndpoint(config, version, services?.repo, commerceTools(search, cart)));
+  app.all(
+    "/mcp",
+    ...mcpEndpoint(config, version, services?.repo, commerceTools(search, cart, orders)),
+  );
   app.use(
     cors({
       origin: [config.WEB_ORIGIN],

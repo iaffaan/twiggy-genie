@@ -135,3 +135,18 @@ Use expectedVersion from the latest result. Keep one idempotencyKey per intended
 ### Owner and P6B1-002 verification summary
 
 The owner independently ran `test:mcp -- 46164`, `test:mcp:commerce -- 46164` twice (combined avg `16.805 s` across the 4 tools), and **Inspector v1.0.9 browser UI** (Via Proxy, 12 scenarios including replay, `EXPLICIT_BUDGET_EXCEEDED`, `ALLERGEN_CONFLICT`, `DIET_RESTRICTED`, `RESTAURANT_CLOSED`, and clear). During `P6B1-002`, Google Antigravity re-verified `293/293` tests, live `46165` SDK and REST regressions, and **Inspector v2.20.0 CLI** (`--strict` exit `0`, 10 checks, isolated SHA-256-verified Node `v22.24.0`). Inspector v2 browser UI remains pending (`K29`). See [TESTING.md](TESTING.md) and [MCP.md](MCP.md).
+
+## From review to a simulated order · P6B2A-001
+
+1. With D0618 in the cart, ask preview_order for a review. The server checks the cart and current prices itself. It creates a short-lived random ID for those terms and saves a digest so it can recognize the ID later. A model cannot make a valid ID by inventing convincing text.
+2. The host shows one serving, delivery city, fee, INR 272 total, ETA, warnings and deadline. It keeps the ID private and asks the user to agree. The preview buys nothing. A third-party host can pass the ID to its model. Sending it back only asserts that the host collected consent. The backend cannot see the user click.
+3. If the user says “make it two”, the quantity and total change. A new review is needed. Time also matters because prices, availability and the delivery address can change. At the deadline the server refuses the old preview.
+4. After agreement, the host calls place_order. The server checks the terms again, spends the ID once, records the order and first event, schedules the simulator and clears the cart. These writes form one transaction. If a write fails, the database undoes the earlier writes too.
+5. If the reply disappears, keep the original ID and retry key. A matching retry retrieves the receipt without buying again or clearing a newer cart. A different key cannot spend the same ID again.
+6. Exactly INR 2,000 follows the ordinary path. Eight servings at INR 272 cost INR 2,176. That needs independent evidence. An assistant could invent an “approved” field as easily as any sentence. The schema refuses it. A registered customer has a separate reauthentication route. External bearers stay blocked until Phase 6B-2C.
+
+The [verification script](../scripts/verify-mcp-checkout.mjs) simulates the user decision for a specific synthetic order. It does not demonstrate a human approval screen or real payment.
+
+### Owner and P6B2A-002 verification summary
+
+The owner independently ran `test:mcp -- 46167`, `test:mcp:commerce -- 46167`, `test:mcp:checkout -- 46167` (all PASS, `No outstanding issued tokens`) and **MCP Inspector v2.20.0 browser UI** (`http://localhost:46167/mcp`, Streamable HTTP, `Authorization: Bearer` header after initial OAuth DCR HTTP `404`, negotiated `2025-11-25`, 6 tools, Scenarios A–J including ordinary INR `272` simulated purchase, reused confirmation rejection, auto-clear to `v2`, and INR `2,176` high-value refusal preserving `v3`). Manual browser token revocation is not claimed without separate confirmation. During `P6B2A-002`, Google Antigravity improved empty-cart summary text (`"Cart is empty"`, `DEC-081`), verified `315/315` tests, live `46168` SDK/REST/Inspector v2.20.0 CLI checks (`21/21` tokens revoked, `1` synthetic INR `272` purchase, `7/7` matching LF migration checksums), and finalized checkpoint `P6B2A-002`. See [TESTING.md](TESTING.md#phase-6b-2a--p6b2a-002--google-antigravity--2026-12-25).

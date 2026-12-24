@@ -24,7 +24,6 @@ export type RequestContext = Readonly<{
 
 // Registrars use the SDK's registerTool with strict object schemas for both directions.
 export type RegisterTools = (server: McpServer, context: RequestContext) => void;
-const registry = commerceTools();
 
 export function createMcpServer(
   version: string,
@@ -40,6 +39,6 @@ export function createMcpServer(
       maxToolInputElements: 256,
     },
   );
-  (register ?? registry)(server, context);
+  (register ?? commerceTools())(server, context);
   return server;
 }
