@@ -55,6 +55,14 @@ const messages = new Map(
       "Independent approval above INR 2000 is required and unavailable through this bearer connection.",
     HIGH_VALUE_APPROVAL_EXPIRED:
       "Approval expired. Request a fresh preview and independent approval.",
+    INVALID_ORDER_ID: "Provide a valid order identifier.",
+    INVALID_CANCEL_REQUEST: "Check the cancellation fields.",
+    ORDER_NOT_FOUND: "No accessible order.",
+    ORDER_ALREADY_CANCELLED: "This order has already been cancelled.",
+    ORDER_ALREADY_DELIVERED: "Delivered orders cannot be cancelled.",
+    ORDER_NOT_CANCELLABLE: "Orders cannot be cancelled after preparation has started.",
+    ORDER_STATE_CHANGED: "Order state changed concurrently. Track the order before trying again.",
+    INVALID_ORDER_TRANSITION: "That order status transition is not permitted.",
     CANCELLED: "Request cancelled. Check the cart before retrying.",
   }),
 );

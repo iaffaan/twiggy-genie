@@ -145,4 +145,8 @@ Audit performed by Google Antigravity (Gemini Helium, Extra High) against actual
 
 ## MCP purchase handoff · P6B2A-001
 
-place_order returns the immutable PLACED receipt projected to public fields. It remains PLACED on a keyed replay even if a worker has advanced the order. The same checkout transaction creates the first event and freezes the next ACCEPTED instant and stage delays. Disabling a local poller leaves the schedule intact and does not stop other workers. The live SDK verifier reads existing owner-scoped REST history and tracking to count orders and initial events. No lifecycle tool is registered yet. Phase 6B-2B covers track_order and cancel_order.
+place_order returns the immutable PLACED receipt projected to public fields. It remains PLACED on a keyed replay even if a worker has advanced the order. The same checkout transaction creates the first event and freezes the next ACCEPTED instant and stage delays. Disabling a local poller leaves the schedule intact and does not stop other workers. The live SDK verifier reads existing owner-scoped REST history and tracking to count orders and initial events.
+
+## MCP tracking and cancellation · P6B2B-001
+
+`track_order` and `cancel_order` now share the exact `createOrderLifecycleService()` instance passed to Express order routes (`DEC-082`). No second simulator, internal HTTP loopback or direct Prisma query exists in MCP handlers. `track_order` omits `delivery.label`, `nextStatus`, `nextTransitionAt`, and unset nullable keys (`DEC-083`); `cancel_order` validates `reason` (1–300 chars, no ASCII `< 32` or `127`), advertises `idempotentHint: false` truthfully, returns `simulated: true` with explicit non-payment messaging, and reuses `operation: "cancel"` durable replay (`DEC-084`). See [MCP.md](MCP.md#order-tracking-and-cancellation-over-mcp--phase-6b-2b).

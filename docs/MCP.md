@@ -500,4 +500,101 @@ Missing, empty, malformed or additional arguments (including approved) fail SDK 
 | 14, 16–17 | [Recovery](HANDOFF.md), [decisions](DECISION.md), [flow](FLOW.md#checkout-adapter-flow), [inventory](CHANGELOG.md) | `docs:check`, secret scan, checkpoint `P6B2A-002`; zero schema, migration, dependency, dataset or global Node changes | PASS |
 | 6B-2B / 6B-2C | `track_order`, `cancel_order`, external passkey/browser approval (`DEC-053`, `DEC-070`) | Intentionally excluded from Phase 6B-2A | DEFERRED BY DESIGN |
 
-> **Inspector v2.20.0 browser setup note (`P6B2A-002`):** Because this server is bearer-only without OAuth dynamic client registration, Inspector v2's initial OAuth DCR probe receives HTTP `404`. Configure `Authorization: Bearer <token>` in the individual server settings to connect cleanly (verified on `http://localhost:46167/mcp`, negotiated `2025-11-25`). The eight `--strict` warnings (`0 errors`) occur strictly on `add_to_cart` and `view_cart` nullable fields `outputSchema.properties.restaurant.anyOf[0].properties.{name,isOpen}` and `outputSchema.properties.items.items.properties.{name,jainFriendly}`; `search_restaurants`, `get_menu`, `preview_order` and `place_order` emit `0` warnings. Deferred to Phase 7 Gemini adapter conversion (`DEC-081`).
+> **Inspector v2.20.0 browser setup note (`P6B2A-002`):** Because this server is bearer-only without OAuth dynamic client registration, Inspector v2's initial OAuth DCR probe receives HTTP `404`. Configure `Authorization: Bearer <token>` in the individual server settings to connect cleanly (verified on `http://localhost:46167/mcp`, negotiated `2025-11-25`). The eight `--strict` warnings (`0 errors`) occur strictly on `add_to_cart` and `view_cart` nullable fields `outputSchema.properties.restaurant.anyOf[0].properties.{name,isOpen}` and `outputSchema.properties.items.items.properties.{name,jainFriendly}`; `search_restaurants`, `get_menu`, `preview_order`, `place_order`, `track_order` and `cancel_order` emit `0` warnings. Deferred to Phase 7 Gemini adapter conversion (`DEC-081`, `DEC-083`).
+
+## Order tracking and cancellation over MCP · Phase 6B-2B
+
+### track_order
+
+Annotations: `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false`. Never advances, cancels or modifies cart/order state.
+
+Input:
+
+```json
+{ "orderId": "00000000-0000-4000-8000-000000000001" }
+```
+
+Output (`structuredContent`, example `PLACED` state; `delivery.label`, `nextStatus`, `nextTransitionAt`, and unset timestamp/reason/`previousStatus` keys are intentionally omitted per `DEC-083`):
+
+```json
+{
+  "orderId": "00000000-0000-4000-8000-000000000001",
+  "status": "PLACED",
+  "restaurant": { "id": "R025", "name": "Dosa Co 25" },
+  "delivery": { "city": "Bengaluru", "simulated": true },
+  "items": [{ "dishId": "D0618", "name": "Kadai Paneer (Regular)", "quantity": 1, "unitPrice": 272, "subtotal": 272 }],
+  "currency": "INR",
+  "subtotal": 272,
+  "deliveryFee": 0,
+  "total": 272,
+  "etaMinutes": 27,
+  "simulationAccelerated": true,
+  "simulatorScheduled": true,
+  "timestamps": {
+    "placedAt": "2026-12-25T00:00:00.000Z",
+    "updatedAt": "2026-12-25T00:00:00.000Z"
+  },
+  "timeline": [
+    {
+      "eventId": "00000000-0000-4000-8000-000000000002",
+      "sequence": 1,
+      "status": "PLACED",
+      "timestamp": "2026-12-25T00:00:00.000Z",
+      "source": "checkout"
+    }
+  ],
+  "cancellationEligible": true,
+  "warnings": [
+    { "code": "SIMULATED_LIFECYCLE" },
+    { "code": "ORIGINAL_ESTIMATE_ONLY" }
+  ]
+}
+```
+
+### cancel_order
+
+Annotations: `readOnlyHint: false`, `destructiveHint: true`, `idempotentHint: false`, `openWorldHint: false`. Unkeyed repeats fail with `ORDER_ALREADY_CANCELLED`; clients must supply `idempotencyKey` for safe retries after lost responses (`DEC-084`).
+
+Input:
+
+```json
+{
+  "orderId": "00000000-0000-4000-8000-000000000001",
+  "reason": "Changed my mind",
+  "idempotencyKey": "manual-cancel-001"
+}
+```
+
+Output (`structuredContent`):
+
+```json
+{
+  "orderId": "00000000-0000-4000-8000-000000000001",
+  "previousStatus": "PLACED",
+  "status": "CANCELLED",
+  "cancelledAt": "2026-12-25T00:00:05.000Z",
+  "cancellationReason": "Changed my mind",
+  "simulated": true,
+  "message": "Your simulated order has been cancelled. No real payment or refund was processed."
+}
+```
+
+### Multi-turn order resolution guidance (Phase 7 Genie)
+
+- **"Can I cancel my order?"** → Call `track_order` to inspect `cancellationEligible`; never call `cancel_order` on an eligibility question.
+- **"Where is my order?" / "Has my food arrived?"** → Use the public `orderId` from the authenticated conversation state (or owner-scoped `GET /api/orders` history in trusted host code); never fabricate rider locations or remaining delivery minutes.
+- **"Cancel my order."** → Resolve the exact target `orderId`; if multiple orders could match, ask one clarifying question before calling `cancel_order`.
+- None of the 40 original v1 `data/intents.json` entries test tracking or cancellation directly; keep synthetic lifecycle checks separate from M6 intent scores.
+
+### Phase 6B-2B requirement traceability
+
+| Request | Implementation | Evidence and scope | Status |
+| --- | --- | --- | --- |
+| Exact 8 production tools & names | [tools.ts](../apps/server/src/mcp/tools.ts), [lifecycle.ts](../apps/server/src/mcp/lifecycle.ts), [app.ts](../apps/server/src/app.ts) | [mcp.test.ts](../tests/mcp.test.ts) (`auto` & `legacy`), live `46169`/`46170` discovery, Inspector v2.20.0 CLI (`8` tools) | PASS |
+| `track_order` (all 6 stages, immutable snapshots, UTC `Z`, warnings, read-only) | `lifecycleTools` → `createOrderLifecycleService().trackOrder` (`RepeatableRead`), `trackOutput` | [mcp-lifecycle.test.ts](../tests/mcp-lifecycle.test.ts) (all 6 stages + mutated catalogue + `K25` unscheduled), live `46170` `DELIVERED` & `CANCELLED` | PASS |
+| `cancel_order` (`PLACED`/`ACCEPTED` only, reason validation, `simulated: true`, `idempotentHint: false`) | `lifecycleTools` → `createOrderLifecycleService().cancelOrder`, `cancelInput`, `cancelOutput` | `mcp-lifecycle.test.ts` (`PLACED`, `ACCEPTED`, `PREPARING`, `OUT_FOR_DELIVERY`, `DELIVERED`, repeat, reason bounds), live `46170` & Inspector CLI | PASS |
+| Concurrency, simulator races, rollback & idempotent replay | Shared conditional `UPDATE` + single retry, `order_events`, `replay("cancel")` | `mcp-lifecycle.test.ts` (concurrent cancel, `PLACED→ACCEPTED` & `ACCEPTED→PREPARING` races, event rollback), live `46170` race + replay + conflict + post-deadline check; hosted `duplicateEvents: 0` | PASS |
+| Security, privacy, cross-user isolation & error translation | Strict Zod, omitted `delivery.label`/`nextTransitionAt`, `catalogueLabel`, `toolFailure` (8 lifecycle codes) | Identical foreign/unknown `ORDER_NOT_FOUND`, 401 missing/revoked, hostile reason kept out of prose, `0` leaks | PASS |
+| Live 8-tool SDK & Inspector v2 CLI verification | [verify-mcp-lifecycle.mjs](../scripts/verify-mcp-lifecycle.mjs), `npm.cmd run test:mcp:lifecycle` | `46169` (`sim off`), `46170` (`sim on` + owner completed run, `0` leftovers), Inspector v2.20.0 CLI (`0 errors, 8 warnings across 2 tools`, `0` new warnings), `12/12` tokens revoked | PASS |
+| Owner Inspector v2.20.0 browser UI (`track_order`/`cancel_order`), HTTPS & latency | Manual steps in [TESTING.md](TESTING.md#manual-powershell-and-inspector-v2-steps-p6b2b-001) | Owner verified 6 tools in `P6B2A-002` and `test:mcp:lifecycle` in `P6B2B-002`; 8-tool browser UI, HTTPS (`K29`), external clients and latency (`K30`) remain open | PARTIAL |
+| Phase 6B-2C (external high-value approval), Gemini, SSE | Intentionally excluded (`DEC-053`, `DEC-070`, `K23`) | Fail-closed above INR 2,000 | DEFERRED BY DESIGN |

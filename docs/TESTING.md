@@ -656,3 +656,79 @@ Recorded separately from Codex and Antigravity executions. Do not invent additio
   - Catalogue: `120` restaurants and `3,000` dishes unchanged.
   - Evaluation tokens: `issued` `159`→`180` (`+21`), `revoked` `152`→`173` (`+21`; **21/21 = 100% session cleanup**, pre-existing unrevoked count stays `7`).
   - Orders: `19`→`20` (**+1** synthetic INR `272` order, `status: "PLACED"`, `nextStatus: "ACCEPTED"`, `1` initial `PLACED` event; `placed_events` `19`→`20`).
+
+## Phase 6B-2B · P6B2B-001 · Google Antigravity · 2026-12-25
+
+Implementation and live verification of `track_order` and `cancel_order` (all **8** required production MCP tools). Left unstaged and uncommitted for owner verification.
+
+### Automated & database verification
+
+- **`npm.cmd run verify`:** **PASS** (`24 documents, 81 decisions checked` before `DEC-082`–`085` edits, strict `typecheck` across 5 workspaces, `eslint . --max-warnings 0`, Prettier `format:check`, **13 test files / 322 tests passed** including 7 new `tests/mcp-lifecycle.test.ts` suites covering all 6 lifecycle stages, immutable snapshots, receipt vs live status, `PLACED`/`ACCEPTED` cancel, late cancel rejections, event-failure rollback, concurrent cancel + `PLACED→ACCEPTED` + `ACCEPTED→PREPARING` races, cross-user `ORDER_NOT_FOUND`, hostile reason/names, strict schema validation, auth/revocation, `K25` unscheduled warning, and aborted HTTP mutation; full builds including Next.js `16.5.3` Turbopack).
+- **`npm.cmd run db:migrate:status`, `db:verify`, `test:runtime`:** **PASS** (`120` restaurants, `3,000` dishes, `6` cities, `25`/menu unchanged; RLS, immutability, duplicates, pooled reuse intact).
+
+### Live verification (`46169` sim off, `46170` sim on)
+
+- **Dedicated `127.0.0.1:46169` (`SIMULATOR_ENABLED=false`, drained exit `0`):**
+  - `npm.cmd run test:mcp -- 46169`: **PASS** (8 tools, 2025 + 2026 discovery, concurrent access, independent revocation, `No outstanding issued tokens`). Ms: `issue [2249, 2424]`, `firstLegacyConnect [3183]`, `firstList [3682]`, `warmLegacyConnect [3032, 2761]`, `warmList [1647, 1533]`, `modernConnect [1464]`, `modernList [1894]`, `authenticatedMe [1736, 1921, 1487]`, `concurrentModern [1614, 1616]`, `concurrentLegacy [1639, 1631]`, `dbHealth [282, 288]`, `survivingList [1582]`.
+  - `npm.cmd run test:mcp:commerce -- 46169`: **PASS** (`No outstanding issued tokens`). Ms: `issue [2068, 2265]`, `modernConnect [1645]`, `list [1734]`, `search_restaurants [4324, 4622, 4798]`, `get_menu [4300, 4476, 4959, 4338]`, `add_to_cart [8508, 7499, 7895, 6303]`, `view_cart [6528, 7041, 6560, 6146]`, `replay [5506]`, `rejectedEdit [5395, 6504, 6241, 6718]`, `legacyConnect [3496]`, `legacyList [2959]`, `secondUser [6324, 7765, 6953, 7676, 6079, 6401]`.
+  - `npm.cmd run test:mcp:checkout -- 46169`: **PASS** (`checkout A–I`, `1` synthetic order, `No outstanding issued tokens`). Ms: `issue [2253, 2560]`, `modernConnect [1624]`, `legacyConnect [3346]`, `list [3689]`, `legacyList [1452]`, `add_to_cart [7199, 7326, 6684, 6570]`, `preview_order [4511, 5121, 4314]`, `failedPlacement [2690, 3077, 3303, 4044, 4954]`, `view_cart [6099, 5538, 6075, 6613, 5320]`, `place_order [5911, 6726]`, `idempotentReplay [3199]`.
+  - **Inspector v2.20.0 CLI (`46169`, isolated Node `v22.24.0`, global Node `v22.23.2` untouched, `1` synthetic order):** `STRICT_LIST` exit `0` (all **8** tools, **`0 errors, 8 warnings across 2 tools`** — `0` warnings on `track_order`/`cancel_order`), `MALFORMED_ID` exit `5`, `UNKNOWN_ORDER` exit `5` `ORDER_NOT_FOUND`, `TRACK_PLACED` exit `0` (`cancellable: true`, `1` event), `CROSS_USER` track/cancel exit `5` `ORDER_NOT_FOUND`, `CANCEL_OK` exit `0` (`CANCELLED`, `prev: PLACED`, `simulated: true`), `CANCEL_REPEAT` exit `5` `ORDER_ALREADY_CANCELLED`, `TRACK_CANCELLED` exit `0` (`cancellable: false`, `2` events), both tokens revoked (`204`/`401`).
+- **Dedicated `127.0.0.1:46170` (`SIMULATOR_ENABLED=true`, default 15/30/60/90s schedule, drained exit `0`):**
+  - `npm.cmd run test:mcp:lifecycle -- 46170`: **PASS** (`lifecycle A–D`, all **8** tools, `2` synthetic orders: `1` `DELIVERED` with 5 events + late `ORDER_ALREADY_DELIVERED`, `1` `CANCELLED` with concurrent cancel race + keyed replay + conflict + unkeyed repeat + post-deadline permanence + cross-user `ORDER_NOT_FOUND`, `No outstanding issued tokens`).
+  - **`K30` new latency samples (ms, `46170`):** `issue [2239, 1913]`, `modernConnect [1844]`, `legacyConnect [2798]`, `list [1551]`, `legacyList [1596]`, `search_restaurants [4360]`, `get_menu [3879]`, `add_to_cart [6542, 6633]`, `view_cart [5582]`, `preview_order [4423, 5280]`, `place_order [5349, 6398]`, `track_order [2896, 3382, 3185, 3511]` (mean `3243.5`), `track_order_poll [2722, 3000, 3523, 3334, 3193, 3360, 3542, 3298, 2961, 3340, 3264, 3287, 3838]` (mean `3281.7`), `cancel_order_rejected [3053, 3264, 3136, 3363]` (mean `3204.0`), `cancel_order_race [5124, 6118]` (mean `5621.0`), `cancel_order_replay [3323]`.
+- **Read-only hosted Supabase pre/post delta (`2026-12-24T21:34:38.829Z` → `2026-12-24T21:47:26.655Z`):**
+  - Migrations: `7/7` matching LF SHA-256 checksums.
+  - Catalogue: `120` restaurants, `3,000` dishes unchanged.
+  - Integrity: `duplicateEvents: 0`.
+  - Tokens: `issued` `180`→`190` (`+10`), `revoked` `173`→`183` (`+10`; **10/10 = 100% session cleanup**, pre-existing unrevoked stays `7`).
+  - Orders: `20`→`24` (**+4** synthetic INR `272` orders: `2` `DELIVERED` with 5 events — including the `46169` checkout order automatically caught up on `46170` startup — and `2` `CANCELLED` with 2 events; `placed_events` `20`→`24`).
+
+### Manual PowerShell and Inspector v2 steps (`P6B2B-001`)
+
+Terminal 1 (simulator disabled for checkout checks):
+
+```powershell
+node --input-type=module -e "import { startServer } from './apps/server/dist/runtime.js'; const { shutdown } = startServer({ ...process.env, PORT: '46169', SIMULATOR_ENABLED: 'false' }, undefined, '127.0.0.1'); process.stdin.once('data', async () => { process.stdin.pause(); await shutdown(); process.exit(0); }); process.once('SIGINT', async () => { await shutdown(); process.exit(0); });"
+```
+
+Terminal 2 (press Enter in Terminal 1 after these finish):
+
+```powershell
+npm.cmd run test:mcp -- 46169
+npm.cmd run test:mcp:commerce -- 46169
+npm.cmd run test:mcp:checkout -- 46169
+```
+
+Terminal 1 (restart with simulator enabled for lifecycle checks):
+
+```powershell
+node --input-type=module -e "import { startServer } from './apps/server/dist/runtime.js'; const { shutdown } = startServer({ ...process.env, PORT: '46170', SIMULATOR_ENABLED: 'true' }, undefined, '127.0.0.1'); process.stdin.once('data', async () => { process.stdin.pause(); await shutdown(); process.exit(0); }); process.once('SIGINT', async () => { await shutdown(); process.exit(0); });"
+```
+
+Terminal 2 (creates 2 synthetic orders, 1 delivered + 1 cancelled):
+
+```powershell
+npm.cmd run test:mcp:lifecycle -- 46170
+```
+
+**Owner Inspector v2.20.0 browser steps (`http://localhost:46170/mcp`, Streamable HTTP):**
+
+1. Generate a temporary evaluation bearer in PowerShell (`$user = Invoke-RestMethod -Method Post http://localhost:46170/api/eval/token -ContentType 'application/json' -Body '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'`) — do not paste `$user.token` into logs or chat.
+2. Connect in Inspector v2.20.0 with `Authorization: Bearer <token>` in per-server settings (bypasses the expected OAuth DCR HTTP `404`). Confirm all **8** tools appear.
+3. Run `add_to_cart` (`D0618`), `preview_order`, `place_order` (using the returned `confirmationId`). Copy the returned `orderId`.
+4. Call `track_order` (`{ "orderId": "<orderId>" }`) and confirm `PLACED`, `cancellationEligible: true`, `ORIGINAL_ESTIMATE_ONLY`, `SIMULATED_LIFECYCLE`, and no `nextTransitionAt` or `delivery.label`.
+5. Call `cancel_order` (`{ "orderId": "<orderId>", "reason": "Changed my mind", "idempotencyKey": "manual-cancel-001" }`) and confirm `CANCELLED`, `previousStatus: "PLACED"`, `simulated: true`. Repeat with the same key (replay succeeds) and without a key (`ORDER_ALREADY_CANCELLED`).
+6. Revoke when done: `Invoke-RestMethod -Method Post http://localhost:46170/api/auth/logout -Headers @{ Authorization = "Bearer $($user.token)" }`.
+
+### Owner-performed verification (`46170`)
+
+Recorded separately from agent executions. Owner independently executed `npm.cmd run test:mcp:lifecycle -- 46170`:
+
+- **Completed run:** `PASS lifecycle A–D (all 8 tools), two synthetic orders and revocation.` / `No outstanding issued tokens`.
+- **Owner-observed timings (ms):** `search_restaurants: [4056]`, `get_menu: [4063]`, `add_to_cart: [6899, 6071]`, `view_cart: [6163]`, `preview_order: [5129, 4925]`, `place_order: [5702, 7050]`, `track_order: [3163, 3660, 3250, 2508]`, `cancel_order_rejected: [2959, 2473, 3284, 2667]`, `cancel_order_race: [3915, 4643]`, `cancel_order_replay: [2409]`.
+- **Earlier interrupted terminal attempts audit (read-only Supabase, `2026-12-24T21:47:26.655Z` → `2026-12-24T22:12:48.669Z`):** `tokensSinceP6B2B001` = `{ issued_since: 2, revoked_since: 2, unrevoked_since: 0, active_unrevoked_since: 0 }`; `ordersSinceP6B2B001` = exactly `2` INR `272` orders (`1` `DELIVERED` 5 events, `1` `CANCELLED` 2 events); `duplicateEvents: 0`; `7/7` matching checksums. Confirms **zero** extra synthetic orders or unrevoked tokens remained from earlier interrupted invocations. Hosted totals: `192` issued, `185` revoked, `7` pre-existing unrevoked (`5` unexpired, `2` expired — untouched), `26` orders, `26` `PLACED` events, `120` restaurants, `3,000` dishes.
+- **Not claimed:** Owner Inspector browser verification of `track_order` or `cancel_order` was **not** performed and remains open under `K29`.
+
+### `P6B2B-002` final checkpoint checks
+
+Re-ran `npm.cmd run verify` (`322/322` tests across 13 files, strict `typecheck`, `eslint . --max-warnings 0`, Prettier `format:check`, full builds), `db:migrate:status`, `db:verify`, and `test:runtime`. Zero code changes since `P6B2B-001`; prior live `46169`/`46170` evidence preserved without creating additional synthetic orders.

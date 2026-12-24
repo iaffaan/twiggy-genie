@@ -1,4 +1,4 @@
-# Progress · P6B2A-002
+# Progress · P6B2B-002
 
 Use [ ] pending, [~] in progress, [!] blocked, [x] completed and [v] verified. Verification requires evidence for the specific check.
 
@@ -30,6 +30,8 @@ Use [ ] pending, [~] in progress, [!] blocked, [x] completed and [v] verified. V
 - [v] P6B1-002 independent audit, owner `46164` (`test:mcp`, `test:mcp:commerce` ×2, `16.805s` baseline, Inspector v1.0.9 browser UI 12 scenarios), Antigravity `46165` SDK + REST regressions, **Inspector v2.20.0 CLI** (`--strict` exit `0`, 10 checks, isolated SHA-256-verified Node `v22.24.0`), `DEC-076` and Git checkpoint on `main`. Inspector v2.20.0 browser UI remains open (`K29`). See [HANDOFF.md](HANDOFF.md).
 - [v] P6B2A-001 verified with six production tools and 314 tests across 12 files. Live SDK, REST, Inspector v2 CLI, catalogue, checksum and runtime checks passed. See [traceability](MCP.md#phase-6b-2a-requirement-traceability) and [evidence](TESTING.md#phase-6b-2a--p6b2a-001--openai-codex--2026-12-24). All 10 temporary credentials revoked. Three synthetic purchases retained.
 - [v] P6B2A-002 independent audit, owner `46167` SDK + **Inspector v2.20.0 browser UI** (`2025-11-25`, Scenarios A–J), empty-cart summary UX fix (`DEC-081`), `315/315` tests across 12 files, `46168` live SDK/REST/Inspector v2.20.0 CLI (`21/21` tokens revoked, `1` synthetic INR `272` order, `7/7` matching checksums), secret scan and Git checkpoint on `main`. `K23`, `K24`, `K28`, `K29` (public TLS / other clients), `K30` remain open. See [HANDOFF.md](HANDOFF.md).
+- [v] P6B2B-001 `track_order` and `cancel_order` MCP tools (all **8** required production tools registered on `/mcp`), `322/322` tests across 13 files, `db:migrate:status`/`db:verify`/`test:runtime`, live `46169` (`test:mcp`, `test:mcp:commerce`, `test:mcp:checkout`, Inspector v2.20.0 CLI `--strict` `0 errors, 8 warnings across 2 tools`, `0` new warnings), live `46170` (`test:mcp:lifecycle` A–D, `10/10` tokens revoked, `4` synthetic orders total, `duplicateEvents: 0`). Unstaged & uncommitted for owner verification. See [MCP.md](MCP.md#phase-6b-2b-requirement-traceability).
+- [v] P6B2B-002 final review, owner `test:mcp:lifecycle -- 46170` PASS (`2/2` tokens revoked, `2` orders, `0` leftovers from earlier terminal attempts), `322/322` tests, `db:migrate:status`/`db:verify`/`test:runtime`, secret scan and Git checkpoint on `main`. Open: `K23` (6B-2C), `K24`, `K28`, `K29` (owner Inspector browser check of lifecycle tools, HTTPS, external clients), `K30`.
 - [ ] Phase 6B-2B tracking and cancellation adapters.
 - [ ] Phase 6B-2C external approval, including enrollment security review and real-host tests.
 - [ ] Phase 7 agent and context.

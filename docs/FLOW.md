@@ -731,3 +731,104 @@ Paths below are relative to apps/server/src. Commerce paths start at packages/co
 - Functions reviewed — `apps/server/src/mcp/checkout.ts` (`checkoutTools`, `invoke`, `summary`), `apps/server/src/mcp/{tools,schemas,results,server,http}.ts`, `apps/server/src/app.ts`, `packages/commerce/src/checkout/{service,preview,transaction}.ts`, `packages/shared/src/checkout.ts`, `scripts/verify-mcp{,-commerce,-checkout}.mjs`, `tests/mcp{,-commerce,-checkout}.test.ts`.
 - Flow change — `tools.ts` `cartResult()` now formats `etaMinutes === null` as `"Cart is empty"` when `itemCount === 0` and `"ETA unavailable"` when `itemCount > 0`, and formats `item.subtotal === null` as `"price unavailable"`, keeping `structuredContent.etaMinutes` and `item.subtotal` as `null` (`DEC-081`). Checkout, locking, confirmation, replay, high-value refusal and lifecycle handoff paths are unchanged.
 - Actual verification — `npm.cmd run verify` (`315/315` tests across 12 files, builds, lint, format, typecheck, docs), `db:migrate:status`, `db:verify`, `test:runtime`, live `46168` (`test:mcp`, `test:mcp:commerce`, `test:mcp:checkout`, `verify-commerce.ps1`, `verify-cart.ps1`, Inspector v2.20.0 CLI `--strict` + `view_cart`), read-only hosted audit (`7/7` checksums, `21/21` tokens revoked, `1` synthetic INR `272` order). Owner separately verified `46167` SDK scripts and Inspector v2.20.0 browser UI (Scenarios A–J). See [TESTING.md](TESTING.md#phase-6b-2a--p6b2a-002--google-antigravity--2026-12-25).
+
+## Lifecycle adapter flow
+
+### P6B2B-001 session · Google Antigravity (Gemini Helium, High) · 2026-12-25
+
+- Files created — `apps/server/src/mcp/lifecycle.ts`, `scripts/verify-mcp-lifecycle.mjs`, `tests/mcp-lifecycle.test.ts`.
+- Files modified — `apps/server/src/app.ts`, `apps/server/src/mcp/{tools,schemas,results}.ts`, `scripts/verify-mcp.mjs`, `tests/mcp.test.ts`, `package.json`, and the [document inventory](CHANGELOG.md).
+- Functions added/modified — `lifecycleTools`, `invoke`, `track_order` callback, `cancel_order` callback, `trackInput`, `cancelInput`, `trackOutput`, `cancelOutput`, `safeCancelReason`, `toolFailure` lifecycle message entries, `createApp` shared `lifecycle` default, `commerceTools` composition, `verifyLifecycle`.
+- Previous flow — six production MCP tools. Updated flow — all **eight** required tools sharing `@twiggy/commerce` directly with zero migrations, zero new dependencies, and zero duplicate business logic.
+- Decisions — `DEC-082` through `DEC-085`.
+
+#### 1. Endpoint-to-service execution (8 tools)
+
+```mermaid
+flowchart TD
+  POST[Express /mcp] --> Auth[Host, Origin, limits and evaluationIdentity]
+  Auth -->|401/403| Deny[Reject before SDK]
+  Auth -->|verified| SDK[Request-local McpServer with 8 tools]
+  SDK --> Disc[search_restaurants / get_menu]
+  SDK --> Cart[add_to_cart / view_cart]
+  SDK --> Chk[preview_order / place_order]
+  SDK --> Life[track_order / cancel_order]
+  Disc --> CatSvc[catalogue()]
+  Cart --> CartSvc[createCartService()]
+  Chk --> ChkSvc[checkout()]
+  Life --> LifeSvc[createOrderLifecycleService()]
+```
+
+#### 2. Order tracking flow (`track_order`)
+
+```mermaid
+flowchart TD
+  Call[track_order with orderId] --> Val{Strict UUID schema}
+  Val -->|invalid| SdkErr[SDK validation error]
+  Val -->|valid| Sig{HTTP or SDK aborted?}
+  Sig -->|yes| Stop[CANCELLED before dispatch]
+  Sig -->|no| Lock[locked owner + advisory locks 1,2 in RepeatableRead]
+  Lock --> Find[Find order by id and owner with items + events]
+  Find -->|missing/foreign| NotFound[404 ORDER_NOT_FOUND]
+  Find -->|found| Proj[Omit delivery.label, nextStatus, nextTransitionAt, unset nulls]
+  Proj --> Label[catalogueLabel names + factual headline + UTC ISO Z + warnings]
+  Label --> Out[structuredContent + text summary]
+```
+
+#### 3. Cancellation versus simulator race (`cancel_order`)
+
+```mermaid
+sequenceDiagram
+  participant User as MCP cancel_order
+  participant Svc as lifecycle.cancelOrder
+  participant DB as PostgreSQL (orders + order_events)
+  participant Sim as advance_due_orders worker
+  User->>Svc: orderId, reason?, idempotencyKey?
+  Svc->>DB: SET LOCAL twiggy.owner + locks 1,2 + replay lookup
+  alt Replay hit (same key & fingerprint)
+    DB-->>User: Return frozen CANCELLED snapshot
+  else Replay miss
+    Svc->>DB: SELECT status FROM orders WHERE id & owner
+    par Concurrent simulator tick
+      Sim->>DB: FOR UPDATE SKIP LOCKED (no owner advisory lock)
+      Sim->>DB: Step PLACED -> ACCEPTED (seq=2)
+    and Conditional cancel attempt 1
+      Svc->>DB: UPDATE orders SET CANCELLED WHERE status='PLACED'
+    end
+    alt PLACED won
+      Svc->>DB: INSERT order_events seq=2 + optional replay
+      DB-->>User: CANCELLED (previousStatus=PLACED)
+    else ACCEPTED won
+      Svc->>DB: Retry loop once: SELECT status='ACCEPTED'
+      Svc->>DB: UPDATE orders SET CANCELLED WHERE status='ACCEPTED'
+      Svc->>DB: INSERT order_events seq=3 + optional replay
+      DB-->>User: CANCELLED (previousStatus=ACCEPTED)
+    else PREPARING/DELIVERED/CANCELLED won
+      DB-->>User: 409 ORDER_NOT_CANCELLABLE / ALREADY_DELIVERED / ALREADY_CANCELLED
+    end
+  end
+```
+
+#### 4. Complete eight-tool purchasing journey
+
+```mermaid
+flowchart LR
+  S[1. search_restaurants] --> M[2. get_menu]
+  M --> A[3. add_to_cart]
+  A --> V[4. view_cart]
+  V --> P[5. preview_order]
+  P -->|explicit user consent| O[6. place_order]
+  O -->|public orderId| T[7. track_order]
+  T -->|eligible & explicit cancel| C[8. cancel_order]
+  T -->|automatic simulator| D[DELIVERED]
+```
+
+| File and function | Purpose and inputs | Returns | Caller and calls | Storage and side effects | Errors |
+| --- | --- | --- | --- | --- | --- |
+| `app.ts` `createApp` | Default `lifecycle = createOrderLifecycleService()` | Express app | Passes same instance to `commerceTools` and `orderRoutes` | None at construction | None |
+| `mcp/lifecycle.ts` `lifecycleTools`, `invoke` | Register `track_order` and `cancel_order`; guard abort signals | MCP tool result | `commerceTools` → `lifecycleTools` → `lifecycle.trackOrder`/`cancelOrder` | Skips `loadProfile()`; owner locks inside service | `CANCELLED` if aborted; errors routed to `toolFailure` |
+| `mcp/schemas.ts` `trackInput`, `cancelInput`, `trackOutput`, `cancelOutput` | Strict UUID, reason (no `<32` or `127`), optional `idempotencyKey` | Validated shapes | Registered via `registerTool` | None | SDK rejects invalid/forged args before dispatch |
+| `mcp/lifecycle.ts` `track_order` | `orderId` | Projected tracking with `timeline`, UTC `timestamps`, `warnings` | Calls `lifecycle.trackOrder(context.user, orderId)` | Read-only `RepeatableRead` under owner RLS | `INVALID_ORDER_ID`, `ORDER_NOT_FOUND` (foreign == unknown) |
+| `mcp/lifecycle.ts` `cancel_order` | `orderId`, `reason?`, `idempotencyKey?` | `CANCELLED` summary with `previousStatus`, `simulated: true` | Calls `lifecycle.cancelOrder(context.user, orderId, body, key)` | Atomic `UPDATE` + `order_events` + optional `replay("cancel")` | `ORDER_ALREADY_CANCELLED`, `ORDER_ALREADY_DELIVERED`, `ORDER_NOT_CANCELLABLE`, `IDEMPOTENCY_CONFLICT`, `ORDER_STATE_CHANGED` |
+| `mcp/results.ts` `toolFailure` | Caught domain/unexpected error | `isError: true`, text JSON + `_meta.error` | `invoke` catch block | None | Fixed messages for 8 lifecycle codes; unknown → `INTERNAL_ERROR` |
+| `scripts/verify-mcp-lifecycle.mjs` `verifyLifecycle` | Port `46170`, `SIMULATOR_ENABLED=true` | Timing samples & exit code | `verify-mcp.mjs --lifecycle` | `2` synthetic orders (`1` `DELIVERED`, `1` `CANCELLED`), revokes `2` tokens | Throws stage name without secrets |

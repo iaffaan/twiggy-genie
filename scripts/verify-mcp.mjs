@@ -7,9 +7,8 @@ import { randomBytes } from "node:crypto";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 
 const mode = process.argv[2];
-const port = Number(
-  (mode === "--commerce" || mode === "--checkout" ? process.argv[3] : mode) ?? 4000,
-);
+const flagged = mode === "--commerce" || mode === "--checkout" || mode === "--lifecycle";
+const port = Number((flagged ? process.argv[3] : mode) ?? 4000);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid local port");
 const base = "http://127.0.0.1:" + port;
 const endpoint = new URL("/mcp", base);
@@ -93,7 +92,8 @@ async function list(client, label) {
     tools
       .map((t) => t.name)
       .sort()
-      .join() === "add_to_cart,get_menu,place_order,preview_order,search_restaurants,view_cart",
+      .join() ===
+      "add_to_cart,cancel_order,get_menu,place_order,preview_order,search_restaurants,track_order,view_cart",
   );
   check(
     tools.every(
@@ -103,11 +103,13 @@ async function list(client, label) {
 }
 try {
   check((await api("/health")).service === "twiggy-api");
-  if (mode === "--commerce" || mode === "--checkout") {
+  if (flagged) {
     const verify =
       mode === "--commerce"
         ? (await import("./verify-mcp-commerce.mjs")).verifyCommerce
-        : (await import("./verify-mcp-checkout.mjs")).verifyCheckout;
+        : mode === "--checkout"
+          ? (await import("./verify-mcp-checkout.mjs")).verifyCheckout
+          : (await import("./verify-mcp-lifecycle.mjs")).verifyLifecycle;
     await verify({
       api,
       issue,
@@ -124,7 +126,9 @@ try {
     console.log(
       mode === "--commerce"
         ? "PASS commerce and revocation."
-        : "PASS checkout A–I, one synthetic order and revocation.",
+        : mode === "--checkout"
+          ? "PASS checkout A–I, one synthetic order and revocation."
+          : "PASS lifecycle A–D (all 8 tools), two synthetic orders and revocation.",
       "Milliseconds",
       samples,
     );
@@ -170,7 +174,7 @@ try {
     await revoke(b);
     await denied(b);
     console.log(
-      "PASS two identities, 2025 initialization, 2026 discovery, six tools, concurrent access and independent revocation. Milliseconds",
+      "PASS two identities, 2025 initialization, 2026 discovery, eight tools, concurrent access and independent revocation. Milliseconds",
       samples,
     );
   }

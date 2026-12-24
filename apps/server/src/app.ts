@@ -5,7 +5,7 @@ import { cartRoutes } from "./cart.js";
 import { commerceRoutes } from "./commerce.js";
 import { identityRoutes, type Services } from "./auth/routes.js";
 import { ping } from "@twiggy/database";
-import { checkout } from "@twiggy/commerce";
+import { checkout, createOrderLifecycleService } from "@twiggy/commerce";
 import express, { type ErrorRequestHandler, type Response } from "express";
 import helmet from "helmet";
 import cors from "cors";
@@ -36,7 +36,7 @@ export function createApp(
   search?: Parameters<typeof commerceRoutes>[1],
   cart?: Parameters<typeof cartRoutes>[1],
   orders = checkout(),
-  lifecycle?: Parameters<typeof orderRoutes>[3],
+  lifecycle = createOrderLifecycleService(),
 ) {
   const app = express();
   app.disable("x-powered-by");
@@ -57,7 +57,7 @@ export function createApp(
   app.use(helmet());
   app.all(
     "/mcp",
-    ...mcpEndpoint(config, version, services?.repo, commerceTools(search, cart, orders)),
+    ...mcpEndpoint(config, version, services?.repo, commerceTools(search, cart, orders, lifecycle)),
   );
   app.use(
     cors({

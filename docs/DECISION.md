@@ -1621,3 +1621,83 @@ Append every meaningful technology, library choice or installation, algorithm, a
 - Affected files — `apps/server/src/mcp/tools.ts`, `tests/mcp-commerce.test.ts`, `docs/HANDOFF.md`, `docs/TESTING.md`, `docs/MCP.md`, `docs/KNOWN_ISSUES.md`, `docs/FLOW.md`
 - Verification method — `npm.cmd run verify` (`315/315` tests, strict typecheck, lint, format, builds), live Inspector v2.20.0 CLI `view_cart` (`"Cart v0 • INR 0 • Cart is empty. Ineligible for preview."`, `etaMinutes: null`), and `--strict` discovery (`0 errors, 8 warnings across 2 tools`).
 - Related decisions — DEC-074, DEC-076, DEC-077, DEC-080
+
+## DEC-082 · Share the authenticated order lifecycle service across REST and MCP
+
+- Decision ID — DEC-082
+- Date — 2026-12-25
+- Agent — Google Antigravity (Model: Gemini Helium, Reasoning effort: High)
+- Development phase — 6B-2B
+- Status — Accepted
+- Problem — Expose the final two mandatory MCP tools (`track_order` and `cancel_order`) without duplicating state-machine logic, simulator behavior, or introducing internal HTTP calls or direct Prisma access.
+- Context — `createOrderLifecycleService()` in `packages/commerce/src/lifecycle/service.ts` already implements `RepeatableRead` tracking snapshots, transactional cancellation with conditional `UPDATE` + single retry, durable idempotency (`operation: "cancel"`), and owner-scoped RLS. `apps/server/src/app.ts` already accepts a `lifecycle` dependency for `orderRoutes`.
+- Selected approach — Default `lifecycle = createOrderLifecycleService()` in `createApp()` and share that exact instance between `orderRoutes` and `commerceTools` → `lifecycleTools` (`apps/server/src/mcp/lifecycle.ts`). Check both `context.signal.aborted` and `ctx.mcpReq.signal.aborted` before dispatch and skip `context.loadProfile()` because the lifecycle service executes directly under owner locks (`1` and `2`). Reuse existing SDK `2.6.0`, Node adapter `2.1.3`, and Zod with zero new dependencies or migrations.
+- Alternatives considered — Making internal HTTP requests to `/api/orders/:id/tracking` and `/cancel`, calling Prisma directly from MCP handlers, or building a separate simulator adapter.
+- Why this approach was selected — Single source of truth for REST and MCP, zero duplicated concurrency or RLS rules, and zero extra profile-load round trips (`K30`).
+- Why other approaches were rejected — Internal HTTP adds latency and auth re-entry; direct Prisma bypasses service validation; a second simulator risks conflicting state transitions.
+- Advantages — Complete parity with Phase 5C guarantees, clean test injection, minimal diff.
+- Disadvantages — MCP remains evaluation bearer-only (`K28`) until Phase 6B-2C / OAuth review.
+- Trade-offs and security implications — No simulator advancement or client-supplied status overrides are exposed over MCP.
+- Affected files — `apps/server/src/app.ts`, `apps/server/src/mcp/{tools,lifecycle}.ts`, `tests/mcp.test.ts`, `tests/mcp-lifecycle.test.ts`
+- Verification method — `npm.cmd run verify` (`322/322`), live `46169` & `46170` SDK discovery and `test:mcp:lifecycle` Scenarios `A–D`.
+- Related decisions — DEC-054, DEC-058, DEC-062, DEC-063, DEC-077
+
+## DEC-083 · Public tracking projection, optional unset timestamps and original ETA labeling
+
+- Decision ID — DEC-083
+- Date — 2026-12-25
+- Agent — Google Antigravity (Model: Gemini Helium, Reasoning effort: High)
+- Development phase — 6B-2B
+- Status — Accepted
+- Problem — `track_order` must return rich lifecycle status, immutable purchase snapshots, chronological history, and UTC timestamps without exposing private address fields, internal simulator deadlines (`nextTransitionAt`), untrusted prose, or unnecessary nullable JSON Schema warnings.
+- Context — `OrderTracking` contains `delivery.label`, `nextStatus`, `nextTransitionAt`, and nullable unset timestamp/reason fields. Inspector v2 `--strict` warns on `type: ["T","null"]` fields, while `preview_order` and `place_order` already emit `0` warnings.
+- Selected approach — Project `trackOutput` with `delivery: { city, simulated }`, `catalogueLabel`-filtered restaurant/dish names, immutable purchase prices/totals/ETA, `simulationAccelerated`/`simulatorScheduled` booleans, chronological `timeline`, and explicit warnings (`SIMULATED_LIFECYCLE`, `ORIGINAL_ESTIMATE_ONLY`, `SIMULATOR_UNSCHEDULED`). Omit `delivery.label`, `nextStatus`, and `nextTransitionAt`. Omit unset timestamp/reason/`previousStatus` keys rather than emitting `null`. Keep prose headlines strictly factual (never interpolating untrusted names or reasons).
+- Alternatives considered — Returning raw `orderTrackingSchema` verbatim including `delivery.label` and `nextTransitionAt`, or returning nullable `null` fields and rewriting Inspector warnings later.
+- Why this approach was selected — Minimizes PII/worker disclosure, prevents fabricated countdowns from accelerated deadlines, preserves immutable receipt snapshots, and emits `0` Inspector v2 `--strict` warnings naturally.
+- Why other approaches were rejected — `delivery.label` leaks user address labels; `nextTransitionAt` invites fake remaining-time math or deadline racing; nullable unset fields add unnecessary portability warnings without semantic gain.
+- Advantages — Clean UTC ISO timestamps (`Z`), zero fabricated rider locations or ETAs, clear distinction between simulated cadence and customer-facing `etaMinutes`, `0` new schema warnings.
+- Disadvantages — REST and MCP tracking shapes differ intentionally on optional vs `null` unset keys and omitted `nextTransitionAt` (documented in `MCP.md`).
+- Trade-offs and security implications — `cancellationReason` and `timeline[].reason` stay in structured JSON as untrusted data (never placed in directive-style prose).
+- Affected files — `apps/server/src/mcp/{schemas,lifecycle}.ts`, `tests/mcp-lifecycle.test.ts`
+- Verification method — Inspector v2.20.0 CLI `--strict` (`0 errors, 8 warnings across 2 tools`; `0` warnings on `track_order`), `tests/mcp-lifecycle.test.ts` all 6 lifecycle stages + hostile name/reason checks.
+- Related decisions — DEC-065, DEC-076, DEC-080, DEC-081
+
+## DEC-084 · Explicit cancellation contract, strict reason validation and accurate mutating annotations
+
+- Decision ID — DEC-084
+- Date — 2026-12-25
+- Agent — Google Antigravity (Model: Gemini Helium, Reasoning effort: High)
+- Development phase — 6B-2B
+- Status — Accepted
+- Problem — `cancel_order` is a destructive mutation that must enforce explicit target identification, safe untrusted reason bounds, truthful MCP annotations, and exact Phase 5C lifecycle semantics without inventing payment or refund records.
+- Context — `lifecycle.cancelOrder()` allows cancellation only in `PLACED`/`ACCEPTED`, supports optional `reason` (1–300 chars) and optional `idempotencyKey` (`operation: "cancel"`), and rejects unkeyed repeat calls with `409 ORDER_ALREADY_CANCELLED`.
+- Selected approach — Require `orderId` (`z.uuid()`), allow optional `reason` (trimmed 1–300 chars, rejecting ASCII control chars `< 32` and `DEL` `127`) and optional `idempotencyKey` matching `idempotencyKeySchema`. Annotate with `readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false`. Derive `previousStatus` strictly from the persisted `CANCELLED` event (`"PLACED" | "ACCEPTED"`, throwing on missing/unexpected history). Set `simulated: true` and explicit non-payment message. Translate all 8 lifecycle error codes via fixed `results.ts` messages with `isError: true`, no `structuredContent`, and matching JSON text + `_meta.error`.
+- Alternatives considered — Setting `idempotentHint: true` on `cancel_order`, adding a mandatory `confirm: true` boolean, returning `PLACED` as a fallback when `previousStatus` is absent, or returning full `OrderTracking` from `cancel_order`.
+- Why this approach was selected — Unkeyed repeats fail with `409`, so `idempotentHint: false` is truthful. Keeping the minimal `{ orderId, reason?, idempotencyKey? }` contract preserves hackathon interoperability. Strict `previousStatus` extraction fails closed on corrupted history.
+- Why other approaches were rejected — Model-supplied confirmation booleans cannot prove human intent; false `idempotentHint: true` misleads retry clients; fallback `PLACED` masks state corruption.
+- Advantages — Truthful protocol semantics, zero fake payment/refund language, identical foreign/unknown `ORDER_NOT_FOUND`, `0` Inspector v2 `--strict` warnings.
+- Disadvantages — Clients must supply `idempotencyKey` for safe retries after lost responses (documented clearly in description and `MCP.md`).
+- Trade-offs and security implications — Tool descriptions instruct future agents never to cancel on eligibility questions or ambiguous orders, while backend ownership/state checks remain authoritative.
+- Affected files — `apps/server/src/mcp/{schemas,lifecycle,results}.ts`, `tests/mcp-lifecycle.test.ts`
+- Verification method — SDK HTTP race/replay/rollback/auth/schema tests, live `46170` concurrent cancel + replay + conflict + unkeyed repeat, Inspector v2.20.0 CLI `CANCEL_OK`/`CANCEL_REPEAT`/`CROSS_USER`.
+- Related decisions — DEC-056, DEC-058, DEC-062, DEC-074, DEC-079, DEC-080
+
+## DEC-085 · Separate simulator-off and simulator-on live verification for 8-tool MCP
+
+- Decision ID — DEC-085
+- Date — 2026-12-25
+- Agent — Google Antigravity (Model: Gemini Helium, Reasoning effort: High)
+- Development phase — 6B-2B
+- Status — Accepted
+- Problem — Live checkout verification expects `SIMULATOR_ENABLED=false` while live lifecycle verification requires `SIMULATOR_ENABLED=true`, and synthetic hosted orders should stay minimal.
+- Context — Running both against the same listener risks premature transitions during checkout assertions. Each run against Frankfurt pooler takes ~`2.7–3.8 s` per `track_order` call and `~5.1–6.1 s` per concurrent cancel race (`K30`).
+- Selected approach — Add `scripts/verify-mcp-lifecycle.mjs` (`npm.cmd run test:mcp:lifecycle`) covering Scenarios `A–D` using **2** synthetic orders (1 `DELIVERED` via bounded 4s polling, 1 `CANCELLED` combining concurrent cancel race + replay + conflict + unkeyed repeat + post-deadline terminal check) plus cross-user denial and token revocation. Run `46169` (`SIMULATOR_ENABLED=false`) for auth/commerce/checkout/Inspector CLI (`1` checkout + `1` Inspector order) and `46170` (`SIMULATOR_ENABLED=true`) for lifecycle (`2` orders). Defer Phase 6D latency optimizations (`K30`).
+- Alternatives considered — Running checkout and lifecycle on one simulator-enabled server, running redundant `verify-order-lifecycle.ps1` (+2 extra orders), or modifying simulator defaults globally.
+- Why this approach was selected — Eliminates race flakiness, tests the genuine default 15/30/60/90s schedule end-to-end, and minimizes retained synthetic rows (`4` total in `P6B2B-001`).
+- Why other approaches were rejected — Shared simulator interferes with checkout determinism; redundant scripts add unnecessary hosted rows (`K24`).
+- Advantages — Confirmed live restart catch-up too (`46169` checkout order progressed to `DELIVERED` with 5 events when `46170` booted, while cancelled Inspector order stayed terminal with 2 events).
+- Disadvantages — `4` synthetic evaluation orders remain stored under `K24`; `track_order` polling takes ~`3.28 s` per call due to uncached auth (`K30`).
+- Trade-offs and security implications — No auth caching, lock relaxation, or direct DB status manipulation used.
+- Affected files — `scripts/verify-mcp-lifecycle.mjs`, `scripts/verify-mcp.mjs`, `package.json`, `docs/TESTING.md`
+- Verification method — `test:mcp:lifecycle -- 46170` PASS (`No outstanding issued tokens`), read-only hosted audit (`10/10` tokens revoked, `duplicateEvents: 0`, `7/7` checksums match).
+- Related decisions — DEC-059, DEC-071, DEC-076, DEC-079

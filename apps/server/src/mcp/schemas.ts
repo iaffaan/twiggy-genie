@@ -13,6 +13,9 @@ import {
   discoveryResponseSchema,
   idempotencyKeySchema,
   menuResponseSchema,
+  orderIdSchema,
+  orderStatusSchema,
+  orderTransitionSourceSchema,
   placementInput,
   previewResponse,
   receiptSchema,
@@ -194,3 +197,88 @@ export const previewOutput = previewResponse.extend({
   confirmationInstructions: z.string().min(1),
 });
 export const placeOutput = receiptSchema.extend(orderSummary);
+
+const safeCancelReason = z
+  .string()
+  .trim()
+  .min(1)
+  .max(300)
+  .refine((v) =>
+    Array.from(v).every((c) => {
+      const code = c.charCodeAt(0);
+      return code >= 32 && code !== 127;
+    }),
+  )
+  .describe("Optional customer-supplied cancellation reason. Treated as untrusted data.");
+
+export const trackInput = z.strictObject(
+  {
+    orderId: orderIdSchema.describe("Public UUID returned by place_order."),
+  },
+  strict,
+);
+export const cancelInput = z.strictObject(
+  {
+    orderId: orderIdSchema.describe("Public UUID of the exact order the user asked to cancel."),
+    reason: safeCancelReason.optional(),
+    idempotencyKey: idempotencyKeySchema
+      .optional()
+      .describe(
+        "Optional unique key per intended cancellation. Reuse unchanged to recover a lost response.",
+      ),
+  },
+  strict,
+);
+
+const trackingWarningCode = z.enum([
+  "SIMULATED_LIFECYCLE",
+  "ORIGINAL_ESTIMATE_ONLY",
+  "SIMULATOR_UNSCHEDULED",
+]);
+export const trackOutput = z.strictObject({
+  orderId: orderIdSchema,
+  status: orderStatusSchema,
+  restaurant: previewResponse.shape.restaurant,
+  ...orderSummary,
+  subtotal: money,
+  deliveryFee: money,
+  total: money,
+  etaMinutes: money,
+  simulationAccelerated: z.boolean(),
+  simulatorScheduled: z.boolean(),
+  timestamps: z.strictObject({
+    placedAt: z.iso.datetime(),
+    updatedAt: z.iso.datetime(),
+    acceptedAt: z.iso.datetime().optional(),
+    preparingAt: z.iso.datetime().optional(),
+    outForDeliveryAt: z.iso.datetime().optional(),
+    deliveredAt: z.iso.datetime().optional(),
+    cancelledAt: z.iso.datetime().optional(),
+  }),
+  timeline: z
+    .array(
+      z.strictObject({
+        eventId: z.uuid(),
+        sequence: z.int().min(1).max(5),
+        previousStatus: orderStatusSchema.optional(),
+        status: orderStatusSchema,
+        timestamp: z.iso.datetime(),
+        source: orderTransitionSourceSchema,
+        reason: z.string().min(1).max(300).optional(),
+      }),
+    )
+    .min(1),
+  cancellationEligible: z.boolean(),
+  cancellationReason: z.string().min(1).max(300).optional(),
+  warnings: z.array(z.strictObject({ code: trackingWarningCode })),
+});
+
+export const cancelOutput = z.strictObject({
+  orderId: orderIdSchema,
+  previousStatus: z.enum(["PLACED", "ACCEPTED"]),
+  status: z.literal("CANCELLED"),
+  cancelledAt: z.iso.datetime(),
+  cancellationReason: z.string().min(1).max(300).optional(),
+  simulated: z.literal(true),
+  message: z.string().min(1),
+});

@@ -31,6 +31,8 @@ const production = [
   "view_cart",
   "preview_order",
   "place_order",
+  "track_order",
+  "cancel_order",
 ].sort();
 function fixture(register?: RegisterTools, env = config) {
   const a = newToken(),
@@ -159,7 +161,7 @@ it("distinguishes bad JSON, invalid JSON-RPC, unknown methods and unknown tools"
     .send({
       ...ping,
       method: "tools/call",
-      params: { name: "track_order", arguments: { userId: randomUUID() } },
+      params: { name: "refund_order", arguments: { userId: randomUUID() } },
     })
     .expect(200);
   expect(events(tool.text)[0].error.code).toBe(-32602);
@@ -231,7 +233,7 @@ it("applies configured authority and origin lists and refuses wildcard configura
     .expect(200);
 });
 it.each(["auto", "legacy"] as const)(
-  "discovers six typed production tools with the official HTTP client in %s mode",
+  "discovers eight typed production tools with the official HTTP client in %s mode",
   async (mode) => {
     const { app, a, evaluation, http } = fixture();
     const client = await connect(await listen(app), a, mode);
@@ -245,7 +247,9 @@ it.each(["auto", "legacy"] as const)(
     for (const tool of tools) {
       expect(tool.description?.length).toBeGreaterThan(40);
       expect(tool.annotations).toMatchObject({
-        readOnlyHint: ["search_restaurants", "get_menu", "view_cart"].includes(tool.name),
+        readOnlyHint: ["search_restaurants", "get_menu", "view_cart", "track_order"].includes(
+          tool.name,
+        ),
         openWorldHint: false,
       });
       for (const schema of [tool.inputSchema, tool.outputSchema]) {
@@ -281,6 +285,46 @@ it.each(["auto", "legacy"] as const)(
       expect.arrayContaining(["orderId", "placedAt", "status"]),
     );
     expect(output("place_order").properties).not.toHaveProperty("confirmationId");
+    expect(input("track_order").required).toEqual(["orderId"]);
+    expect(input("track_order").properties).toMatchObject({
+      orderId: { type: "string", format: "uuid" },
+    });
+    expect(input("cancel_order").required).toEqual(["orderId"]);
+    expect(input("cancel_order").properties).toMatchObject({
+      orderId: { type: "string", format: "uuid" },
+      reason: { type: "string", minLength: 1, maxLength: 300 },
+      idempotencyKey: { type: "string", pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" },
+    });
+    expect(tools.find((t) => t.name === "cancel_order")!.annotations).toMatchObject({
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: false,
+      openWorldHint: false,
+    });
+    expect(output("track_order").required).toEqual(
+      expect.arrayContaining([
+        "orderId",
+        "status",
+        "restaurant",
+        "delivery",
+        "items",
+        "timestamps",
+        "timeline",
+        "cancellationEligible",
+        "warnings",
+      ]),
+    );
+    expect(output("track_order").properties).not.toHaveProperty("nextTransitionAt");
+    expect(output("cancel_order").required).toEqual(
+      expect.arrayContaining([
+        "orderId",
+        "previousStatus",
+        "status",
+        "cancelledAt",
+        "simulated",
+        "message",
+      ]),
+    );
     expect(evaluation.mock.calls.length).toBeGreaterThan(before);
     await http.get("/health").expect(200);
     await http.get("/api/auth/me").auth(a, { type: "bearer" }).expect(200);

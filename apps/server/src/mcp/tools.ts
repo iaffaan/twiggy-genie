@@ -26,6 +26,7 @@ import {
 } from "./schemas.js";
 import { catalogueLabel, toolFailure, toolResult } from "./results.js";
 import { checkoutTools } from "./checkout.js";
+import { lifecycleTools } from "./lifecycle.js";
 
 const read = {
   readOnlyHint: true,
@@ -142,8 +143,10 @@ export function commerceTools(
   search = catalogue(),
   cart = createCartService(),
   orders?: Parameters<typeof checkoutTools>[0],
+  lifecycle?: Parameters<typeof lifecycleTools>[0],
 ): RegisterTools {
   const registerCheckout = checkoutTools(orders);
+  const registerLifecycle = lifecycleTools(lifecycle);
   return (server, context) => {
     server.registerTool(
       "search_restaurants",
@@ -309,5 +312,6 @@ export function commerceTools(
         run(context, ctx.mcpReq.signal, async (profile) => cartResult(await cart.getCart(profile))),
     );
     registerCheckout(server, context);
+    registerLifecycle(server, context);
   };
 }

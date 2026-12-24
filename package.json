@@ -38,6 +38,7 @@
     "test:mcp": "node scripts/verify-mcp.mjs",
     "test:mcp:commerce": "node --import tsx scripts/verify-mcp.mjs --commerce",
     "test:mcp:checkout": "node scripts/verify-mcp.mjs --checkout",
+    "test:mcp:lifecycle": "node scripts/verify-mcp.mjs --lifecycle",
     "test:runtime": "npm run db:build && node scripts/verify-runtime.mjs"
   },
   "devDependencies": {
