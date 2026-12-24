@@ -1,4 +1,4 @@
-# Progress · P6A-002
+# Progress · P6B1-002
 
 Use [ ] pending, [~] in progress, [!] blocked, [x] completed and [v] verified. Verification requires evidence for the specific check.
 
@@ -26,7 +26,9 @@ Use [ ] pending, [~] in progress, [!] blocked, [x] completed and [v] verified. V
 - [v] P5C-002 final completeness audit, interruption recovery review and Git checkpoint by Google Antigravity (`254` tests, `7/7` matching LF migration checksums, requirement traceability matrix, hosted privilege/anomaly audit, `db:verify`, `test:runtime`, secret scan, commit and push to `main`). `K27` remains open. See [HANDOFF.md](HANDOFF.md).
 - [v] P6A-001 authenticated stateless MCP with empty discovery, 274 tests, hosted checks and two live SDK runs. See [traceability](MCP.md) and [test evidence](TESTING.md).
 - [v] P6A-002 independent audit, owner `46161` + `274`-test record, Antigravity `46162` SDK v2 check, Inspector v1.0.9 CLI check (`2.20.0` UI/CLI remains pending compatible Node), 6-RTT latency analysis (`DEC-071`) and Git checkpoint on `main`. See [HANDOFF.md](HANDOFF.md).
-- [ ] Phase 6B eight commerce tools and external approval.
+- [v] P6B1-001 discovery, menus, cart edits and view. 293 tests, hosted SDK, Inspector 1.0.9 CLI, REST, catalogue and RLS checks passed. [Evidence](TESTING.md) and [matrix](MCP.md#phase-6b-1-requirement-traceability). Browser Inspector pending under K29.
+- [v] P6B1-002 independent audit, owner `46164` (`test:mcp`, `test:mcp:commerce` ×2, `16.805s` baseline, Inspector v1.0.9 browser UI 12 scenarios), Antigravity `46165` SDK + REST regressions, **Inspector v2.20.0 CLI** (`--strict` exit `0`, 10 checks, isolated SHA-256-verified Node `v22.24.0`), `DEC-076` and Git checkpoint on `main`. Inspector v2.20.0 browser UI remains open (`K29`). See [HANDOFF.md](HANDOFF.md).
+- [ ] Phase 6B-2 remaining four tools and external approval.
 - [ ] Phase 7 agent and context.
 - [ ] Phase 8 web interface.
 - [ ] Phase 9 tracking and memory.

@@ -1,0 +1,73 @@
+import { CartError, SearchError } from "@twiggy/commerce";
+import { cartVersionSchema, restaurantId, cartBudgetSchema } from "@twiggy/shared";
+import { z } from "zod";
+
+// Catalogue labels remain data. Drop prose, markup, control characters and directive-like labels.
+export function catalogueLabel(value: string, fallback: string) {
+  return /^[\p{L}\p{N}][\p{L}\p{N} ()'-]{0,63}$/u.test(value) &&
+    !/\b(ignore|instruction\w*|system|prompt|override|assistant|developer|approve\w*|skip|confirm\w*|address|budget|token|secret|bypass|send|order|execute|disregard|forget|allergy|allergen\w*)\b/i.test(
+      value,
+    )
+    ? value
+    : fallback;
+}
+
+export function toolResult<T extends Record<string, unknown>>(structuredContent: T, text: string) {
+  return { structuredContent, content: [{ type: "text" as const, text }] };
+}
+
+const messages = new Map(
+  Object.entries({
+    ALLERGEN_CONFLICT: "The dish conflicts with allergen restrictions or lacks reliable metadata.",
+    DIET_RESTRICTED: "The dish is incompatible with the effective diet.",
+    RESTAURANT_CLOSED: "This restaurant is closed.",
+    CART_RESTAURANT_CONFLICT: "View the current cart and ask before switching restaurants.",
+    CART_VERSION_CONFLICT: "View the current cart before editing again.",
+    EXPLICIT_BUDGET_EXCEEDED: "The proposed total exceeds the hard cart budget.",
+    IDEMPOTENCY_CONFLICT: "The key expired or was used with different inputs. Check the cart.",
+    INVALID_IDEMPOTENCY_KEY: "Use a valid stable key.",
+    INVALID_CART_REQUEST: "Check the cart edit fields.",
+    INVALID_QUANTITY: "Check the available quantity and the per-item limit.",
+    INVALID_SEARCH: "Check filters, ranges and pagination.",
+    INVALID_ID: "Check the identifier.",
+    UNSUPPORTED_ALLERGEN: "Unsupported exclusion. Clarify it before continuing.",
+    PROFILE_REQUIRED: "A complete delivery profile is required.",
+    PROFILE_INCOMPLETE: "Complete your profile before adding items.",
+    IDENTITY_UNAVAILABLE: "Please sign in again.",
+    LOCATION_UNAVAILABLE: "Check your delivery city.",
+    CART_ITEM_NOT_FOUND: "The item is absent from this cart.",
+    CART_ITEM_UNAVAILABLE: "Review unavailable items in your cart.",
+    DISH_NOT_FOUND: "No accessible dish.",
+    DISH_UNAVAILABLE: "Review unavailable dishes.",
+    NOT_FOUND: "No accessible match.",
+    PRICE_CHANGED: "Review current prices.",
+    CANCELLED: "Request cancelled. Check the cart before retrying.",
+  }),
+);
+const details = new Map<string, z.ZodType>([
+  ["CART_VERSION_CONFLICT", z.object({ currentVersion: cartVersionSchema })],
+  [
+    "CART_RESTAURANT_CONFLICT",
+    z.object({ currentRestaurantId: restaurantId, requestedRestaurantId: restaurantId }),
+  ],
+  [
+    "EXPLICIT_BUDGET_EXCEEDED",
+    z.object({ explicitBudget: cartBudgetSchema, proposedTotal: z.int().nonnegative() }),
+  ],
+]);
+export function toolFailure(error: unknown) {
+  const known = error instanceof CartError || error instanceof SearchError;
+  const code = known && messages.has(error.code) ? error.code : "INTERNAL_ERROR";
+  const message = messages.get(code) ?? "The operation could not be completed.";
+  const safe = error instanceof CartError ? details.get(code)?.safeParse(error.details) : undefined;
+  const info = { code, message, ...(safe?.success ? { details: safe.data } : {}) };
+  return {
+    isError: true as const,
+    // Inspector v1 validates any structuredContent against the success schema, even on errors.
+    _meta: { error: info },
+    content: [
+      { type: "text" as const, text: code },
+      { type: "text" as const, text: JSON.stringify(info) },
+    ],
+  };
+}

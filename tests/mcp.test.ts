@@ -1,11 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import type { Server } from "node:http";
 import express from "express";
 import { z } from "zod";
 import request from "supertest";
-import { afterEach, expect, it, vi } from "vitest";
-import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { expect, it, vi } from "vitest";
+import { listen, connect } from "./mcp-client.js";
 import { CartError } from "@twiggy/commerce";
 import { createApp } from "../apps/server/src/app.js";
 import { parseEnv } from "../apps/server/src/config/env.js";
@@ -25,6 +24,7 @@ const init = (protocolVersion: string) => ({
   params: { protocolVersion, capabilities: {}, clientInfo: { name: "test", version: "1" } },
 });
 const config = parseEnv({});
+const production = ["search_restaurants", "get_menu", "add_to_cart", "view_cart"].sort();
 function fixture(register?: RegisterTools, env = config) {
   const a = newToken(),
     b = newToken(),
@@ -57,39 +57,6 @@ function events(text: string) {
     .filter((line) => line.startsWith("data: "))
     .map((line) => JSON.parse(line.slice(6)));
 }
-const clients: Client[] = [];
-const servers: Server[] = [];
-afterEach(async () => {
-  await Promise.all(clients.splice(0).map((client) => client.close()));
-  for (const s of servers.splice(0)) {
-    s.closeAllConnections();
-    await new Promise<void>((resolve) => s.close(() => resolve()));
-  }
-  vi.restoreAllMocks();
-});
-async function listen(app: express.Express) {
-  const server = app.listen(0, "127.0.0.1");
-  servers.push(server);
-  await once(server, "listening");
-  const addr = server.address();
-  if (!addr || typeof addr === "string") throw new Error("Missing test listener");
-  return new URL("http://127.0.0.1:" + addr.port + "/mcp");
-}
-async function connect(url: URL, token: string, mode: "auto" | "legacy") {
-  const client = new Client(
-    { name: "twiggy-tests", version: "1.0.0" },
-    { versionNegotiation: { mode } },
-  );
-  clients.push(client);
-  await client.connect(
-    new StreamableHTTPClientTransport(url, {
-      requestInit: { headers: { Authorization: "Bearer " + token } },
-    }),
-    { timeout: 4000 },
-  );
-  return client;
-}
-
 it.each(["2025-03-26", "2025-06-18", "2025-11-25", "unknown"])(
   "negotiates initialize for %s and acknowledges notifications",
   async (version) => {
@@ -257,7 +224,7 @@ it("applies configured authority and origin lists and refuses wildcard configura
     .expect(200);
 });
 it.each(["auto", "legacy"] as const)(
-  "uses the official HTTP client in %s mode without production tools",
+  "discovers four typed production tools with the official HTTP client in %s mode",
   async (mode) => {
     const { app, a, evaluation, http } = fixture();
     const client = await connect(await listen(app), a, mode);
@@ -266,12 +233,39 @@ it.each(["auto", "legacy"] as const)(
     );
     expect(client.getServerCapabilities()?.tools).toBeDefined();
     const before = evaluation.mock.calls.length;
-    expect((await client.listTools()).tools).toEqual([]);
+    const { tools } = await client.listTools();
+    expect(tools.map((t) => t.name).sort()).toEqual(production);
+    for (const tool of tools) {
+      expect(tool.description?.length).toBeGreaterThan(40);
+      expect(tool.annotations).toMatchObject({
+        readOnlyHint: tool.name !== "add_to_cart",
+        openWorldHint: false,
+      });
+      for (const schema of [tool.inputSchema, tool.outputSchema]) {
+        expect(schema).toMatchObject({ type: "object", additionalProperties: false });
+        expect(JSON.stringify(schema)).not.toMatch(/"oneOf"|"\$ref"/);
+      }
+    }
+    const input = (name: string) => tools.find((t) => t.name === name)!.inputSchema;
+    expect(input("get_menu").required).toEqual(["restaurantId"]);
+    expect(input("add_to_cart").properties).toMatchObject({
+      quantity: { type: "integer", minimum: 1, maximum: 50 },
+      action: { enum: ["add", "set", "remove", "replace", "clear"] },
+    });
+    expect(input("search_restaurants").properties).toMatchObject({
+      minSpice: { type: "integer", minimum: 0 },
+      excludeAllergens: { type: "array" },
+    });
+    expect(input("view_cart").properties).toEqual({});
     expect(evaluation.mock.calls.length).toBeGreaterThan(before);
     await http.get("/health").expect(200);
     await http.get("/api/auth/me").auth(a, { type: "bearer" }).expect(200);
   },
 );
+it("supports an isolated empty registry", async () => {
+  const { app, a } = fixture(() => {});
+  expect((await (await connect(await listen(app), a, "auto")).listTools()).tools).toEqual([]);
+});
 it("keeps simultaneous SDK requests isolated and validates strict test-only tool schemas", async () => {
   const contexts = new Set<string>();
   const { app, a, b, owners, repo } = fixture((server, context) => {
@@ -420,8 +414,10 @@ it("requires matching modern envelope metadata and returns protocol-specific err
       await modern("tools/list")
         .expect("Content-Type", /application\/json/)
         .expect(200)
-    ).body.result.tools,
-  ).toEqual([]);
+    ).body.result.tools
+      .map((tool: { name: string }) => tool.name)
+      .sort(),
+  ).toEqual(production);
   expect((await modern("unknown").expect(404)).body.error.code).toBe(-32601);
   expect((await modern("tools/list", "tools/call").expect(400)).body.error.code).toBe(-32020);
 });

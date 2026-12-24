@@ -2,6 +2,8 @@ import {
   dishId,
   restaurantId,
   dishSearchSchema,
+  discoverySchema,
+  discoveryResponseSchema,
   restaurantSearchSchema,
   menuSchema,
   restaurantSchema,
@@ -29,7 +31,8 @@ export * from "./policy.js";
 export * from "./cart/index.js";
 export * from "./lifecycle/index.js";
 export type { Reader, Candidate } from "./repository.js";
-export type Resource = "restaurants" | "restaurant" | "menu" | "dishes" | "dish" | "cuisines";
+export type Resource =
+  "discovery" | "restaurants" | "restaurant" | "menu" | "dishes" | "dish" | "cuisines";
 export class SearchError extends Error {
   constructor(
     readonly status: 400 | 404 | 422,
@@ -86,14 +89,20 @@ function page<T>(rows: T[], { page, limit }: Search) {
 function query(resource: Resource, input: unknown, id?: string) {
   const dish = resource === "dishes" || resource === "dish" || resource === "menu";
   const parsed = (
-    resource === "menu" ? menuSchema : dish ? dishSearchSchema : restaurantSearchSchema
+    resource === "discovery"
+      ? discoverySchema
+      : resource === "menu"
+        ? menuSchema
+        : dish
+          ? dishSearchSchema
+          : restaurantSearchSchema
   ).safeParse(input);
   if (!parsed.success) {
     if (parsed.error.issues.some((i) => i.path[0] === "excludeAllergens"))
       throw new SearchError(400, "UNSUPPORTED_ALLERGEN", "Use supported allergen exclusions.");
     throw new SearchError(400, "INVALID_SEARCH", "Check filters, ranges and pagination.");
   }
-  const q = parsed.data;
+  const q: Search & { dishName?: string } = parsed.data;
   if (resource === "dish" || resource === "restaurant" || resource === "menu") {
     const key = resource === "dish" ? "dishId" : "restaurantId";
     const target = (resource === "dish" ? dishId : restaurantId).safeParse(id);
@@ -132,7 +141,9 @@ export function catalogue(reader: Reader = read, policy: Policy = baseline) {
     const rows = await reader({ owner: profile.id, city, q, rules });
     const restaurants: RestaurantResult[] = [],
       dishes: DishResult[] = [];
-    const restaurantQuery = resource === "restaurants" || resource === "restaurant";
+    const restaurantQuery =
+      resource === "restaurants" || resource === "restaurant" || resource === "discovery";
+    const representatives = new Map<string, DishResult>();
     for (const r of rows) {
       if (
         r.city !== city ||
@@ -150,6 +161,7 @@ export function catalogue(reader: Reader = read, policy: Policy = baseline) {
       const header = { ...info, id: r.id, name: r.name, rating: r.rating };
       const local: DishResult[] = [];
       for (const d of r.dishes) {
+        if (!matches(d.name, q.dishName)) continue;
         if ((q.dishId && d.id !== q.dishId) || d.rating < (q.minDishRating ?? 0)) continue;
         if (
           !restaurantQuery &&
@@ -185,6 +197,14 @@ export function catalogue(reader: Reader = read, policy: Policy = baseline) {
         return menuResponseSchema.parse({ restaurant: header, ...page(local.sort(order), q) });
       const first = local[0];
       if (!first) continue;
+      if (resource === "discovery") {
+        representatives.set(
+          r.id,
+          local.reduce((a, b) =>
+            b.price < a.price || (b.price === a.price && b.id < a.id) ? b : a,
+          ),
+        );
+      }
       dishes.push(...local);
       const cheapestPrice = Math.min(...local.map((d) => d.price));
       restaurants.push({
@@ -207,6 +227,42 @@ export function catalogue(reader: Reader = read, policy: Policy = baseline) {
         return dishSchema.parse(dishes[0] ?? absent());
       case "restaurant":
         return restaurantSchema.parse(restaurants[0] ?? absent());
+      case "discovery": {
+        const { items, pagination } = page(restaurants.sort(order), q);
+        return discoveryResponseSchema.parse({
+          pagination,
+          items: items.map((r) => {
+            const d = representatives.get(r.id)!;
+            const {
+              id,
+              name,
+              price,
+              estimatedTotal,
+              etaMinutes,
+              vegType,
+              jainFriendly,
+              allergens,
+              spiceLevel,
+              rating,
+            } = d;
+            return {
+              ...r,
+              representative: {
+                id,
+                name,
+                price,
+                estimatedTotal,
+                etaMinutes,
+                vegType,
+                jainFriendly,
+                allergens,
+                spiceLevel,
+                rating,
+              },
+            };
+          }),
+        });
+      }
       case "restaurants":
         return restaurantsSchema.parse(page(restaurants.sort(order), q));
       case "dishes":

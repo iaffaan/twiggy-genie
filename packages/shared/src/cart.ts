@@ -106,6 +106,9 @@ export const cartResponseSchema = z.strictObject({
   explicitBudget: cartBudgetSchema.nullable(),
   extraAllergens: z.array(z.enum(allergens)),
   extraDiet: z.enum(preferences).nullable(),
+  // Older durable responses predate this transaction-local snapshot.
+  effectiveDiet: z.enum(preferences).nullable().optional(),
+  excludedAllergens: z.array(z.enum(allergens)).optional(),
   exceedsDefaultBudget: z.boolean(),
   exceedsExplicitBudget: z.boolean(),
   requiresHighValueApproval: z.boolean(),

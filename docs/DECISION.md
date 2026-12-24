@@ -1368,7 +1368,7 @@ Append every meaningful technology, library choice or installation, algorithm, a
 - Date — 2026-12-24
 - Agent — OpenAI Codex
 - Development phase — 6A
-- Status — Accepted
+- Status — Empty production discovery superseded by DEC-072. Typed boundary retained.
 - Problem — Hosts need accurate discovery before any commerce tools exist.
 - Context — The eight required names and existing commerce services are fixed. Real commerce adapters belong to 6B.
 - Selected approach — Use an empty typed registrar map. Advertise static tools capability. Inject strict Zod fixture registrars only in tests. Keep typed structured output and safe error helpers alongside the factory.
@@ -1421,3 +1421,103 @@ Append every meaningful technology, library choice or installation, algorithm, a
 - Affected files — docs/MCP.md, docs/TESTING.md, docs/KNOWN_ISSUES.md, docs/HANDOFF.md
 - Verification method — `npm.cmd run test:mcp -- 46162` and `npx.cmd --yes @modelcontextprotocol/inspector@1.0.9 --cli` (unauth exit `1`, auth exit `0` empty tools, token revoked).
 - Related decisions — DEC-066, DEC-068
+
+## DEC-072 · Ship four strict SDK adapters on the existing endpoint
+
+- Decision ID — DEC-072
+- Date — 2026-12-24
+- Agent — OpenAI Codex
+- Development phase — 6B-1
+- Status — Accepted
+- Problem — Expose the first four real tools without implying order support.
+- Context — DEC-069 kept discovery empty while service behavior was pending. The server creates a fresh SDK instance and authenticated profile closure for each exchange.
+- Selected approach — Supersede only the empty production list in DEC-069. Register four snake_case tools in commerceTools. Use strict flat Zod objects, explicit descriptions of filter scope, units, closed menus and preview limits, bounded text and typed structuredContent. Mark local reads read-only, cart edits potentially destructive and non-idempotent. Retain isolated fixture registrars.
+- Alternatives considered — New HTTP endpoints, nested union defaults, additional MCP tools or a transport dependency.
+- Why this approach was selected — Native numbers, booleans and arrays generate understandable schemas for both protocol modes. Existing SDK server/client 2.6.0, Node adapter 2.1.3 and Zod suffice.
+- Why other approaches were rejected — Extra endpoints duplicate authentication, extra names change discovery and nested defaults depend on client behavior.
+- Advantages — One transport and common policies. No library selected or installed.
+- Disadvantages — Runtime rules across fields still require descriptions and client tests.
+- Trade-offs and security implications — Only verified evaluation owners can dispatch. Neither SDK metadata nor tool arguments establish authority. Empty lists remain testable.
+- Affected files — apps/server/src/app.ts, apps/server/src/mcp/server.ts, schemas.ts, tools.ts, tests/mcp.test.ts, tests/mcp-client.ts
+- Verification method — Discover strict input and output schemas in both SDK modes, test empty fixture and forged inputs, inspect the four real calls with Inspector CLI. See TESTING.md.
+- Related decisions — DEC-066, DEC-067, DEC-068, DEC-069
+
+## DEC-073 · One cart editor and transaction-consistent restrictions
+
+- Decision ID — DEC-073
+- Date — 2026-12-24
+- Agent — OpenAI Codex
+- Development phase — 6B-1
+- Status — Accepted
+- Problem — Distinguish incremental additions from absolute quantities, swaps and destructive edits while preserving explicit safety requirements.
+- Context — One required mutation name. The existing cart service locks profile then cart and supports operation-scoped durable responses.
+- Selected approach — Default action to add at dispatch. Refine required dishId, quantity and replacementDishId per action. Pass expectedVersion and caller idempotencyKey unchanged. Only add and replace can set maxTotal, diet and excludeAllergens. Include effectiveDiet and excludedAllergens from the locked snapshot as additive optional cart fields so older replay JSON remains readable.
+- Alternatives considered — Multiple tool names, inventing random keys per attempt, inferring limits from search or calculating restrictions from a pre-lock profile.
+- Why this approach was selected — Existing operations validate each proposed mutation, support stale removals and preserve the minimum explicit budget. The snapshot remains consistent on replay.
+- Why other approaches were rejected — Search is independent of consent. An unrelated key duplicates work and pre-lock state can be stale.
+- Advantages — Retries replay original results, partial swaps stay atomic and no schema migration is needed.
+- Disadvantages — Keyless increments can repeat. Old replay rows can omit the added fields. Use view_cart for current state.
+- Trade-offs and security implications — Check HTTP and SDK cancellation before work and after profile load. A committed transaction survives disconnect. Return no owner, internal cart ID or confirmation. Approval rules remain unchanged.
+- Affected files — packages/shared/src/cart.ts, packages/commerce/src/cart/pricing.ts, apps/server/src/mcp/tools.ts, schemas.ts, tests/mcp-commerce.test.ts
+- Verification method — SDK set/replace/clear, keyed retries, injected rollback, cancellation, cross-user races, version conflicts, 2000/2001 and hosted test:mcp:commerce.
+- Related decisions — DEC-040, DEC-044, DEC-046, DEC-047, DEC-050, DEC-053, DEC-070
+
+## DEC-074 · Portable business errors with limited conflict details
+
+- Decision ID — DEC-074
+- Date — 2026-12-24
+- Agent — OpenAI Codex
+- Development phase — 6B-1
+- Status — Accepted
+- Problem — Surface actionable failures without exposing internals or causing validation failures on older clients.
+- Context — Initial SDK v2 calls accepted error structuredContent. Inspector 1.0.9 exited 1 on the negative call. Its bundled client validates any structuredContent against the successful output schema.
+- Selected approach — Set isError, provide the code then JSON text and mirror the safe object under _meta.error. Omit structuredContent on failure. Map known codes to fixed messages. Parse only currentVersion, currentRestaurantId and requestedRestaurantId, or explicitBudget and proposedTotal for their respective conflicts.
+- Alternatives considered — Raw message forwarding, a success/error union, returning structuredContent on failure or a bare code.
+- Why this approach was selected — The same response works with the installed v2 SDK and older Inspector and supplies enough information to ask for clarification.
+- Why other approaches were rejected — Raw details may contain private text. A union complicates success discovery. A bare code loses context and legacy validation rejected the first implementation.
+- Advantages — Stable machine-readable failure information, even in clients hiding metadata.
+- Disadvantages — Clients must branch on isError. Restaurant names require a cart or menu read.
+- Trade-offs and security implications — Unrecognized failures collapse to INTERNAL_ERROR. Failed business operations cannot grant retries with weaker restrictions. SDK protocol errors stay separate.
+- Affected files — apps/server/src/mcp/results.ts, tests/mcp-commerce.test.ts, scripts/verify-mcp-commerce.mjs, docs/MCP.md
+- Verification method — Negative SDK calls with equality checks on JSON text and metadata, hostile extras and real Inspector CLI DIET_RESTRICTED followed by clear and logout.
+- Related decisions — DEC-069, DEC-071, DEC-072
+
+## DEC-075 · Keep matching dishes in the catalogue pass and verify against source data
+
+- Decision ID — DEC-075
+- Date — 2026-12-24
+- Agent — OpenAI Codex
+- Development phase — 6B-1
+- Status — Accepted
+- Problem — Support a dish-name filter during restaurant discovery and show a real qualifying example without emitting menus for every restaurant.
+- Context — Existing restaurants summaries discard the matching dishes. Some descriptions contain hostile instructions. REST already has an independent dataset calculation.
+- Selected approach — Add discovery-only dishName to shared filters and use catalogue discovery. Pick one minimum-price eligible dish per restaurant, tie by ID. Bound display labels, remove descriptions, hours and raw warning text, and retain codes and original IDs. Share expectedDishes between REST, SDK and live tests.
+- Alternatives considered — Separate menu calls per restaurant, combining individual minima into a fictitious match, or excluding eight IDs.
+- Why this approach was selected — The service already has all eligible dishes before paging. The independent spherical calculation verifies completeness.
+- Why other approaches were rejected — Extra calls multiply latency. Cross-dish qualification gives false matches and fixed ID lists miss new hostile data.
+- Advantages — REST filters and results remain unchanged for catalogue reads. Deterministic examples and compact pages.
+- Disadvantages — Fastest ETA can belong to another dish. Display checks can suppress valid labels and cannot establish semantic trust.
+- Trade-offs and security implications — Structured data never becomes an instruction. Server policies remain authoritative. Keep K30 uncached while measuring end-to-end times.
+- Affected files — packages/shared/src/commerce.ts, packages/commerce/src/index.ts, apps/server/src/mcp/tools.ts, results.ts, tests/expected-dishes.ts, scripts/verify-mcp*.mjs
+- Verification method — Original Bengaluru dataset, all eight suspicious records, hostile labels, simultaneous constraints, live REST parity and SDK timelines in TESTING.md.
+- Related decisions — DEC-068, DEC-071, DEC-072, DEC-074
+
+## DEC-076 · Isolated Inspector v2 CLI verification and Phase 6D latency record
+
+- Decision ID — DEC-076
+- Date — 2026-12-24
+- Agent — Google Antigravity (Model: Gemini Helium, Reasoning effort: Extra High)
+- Development phase — 6B-1
+- Status — Accepted
+- Problem — Inspector v1 (`1.0.9`) reaches end of life on `2027-01-01`, while Inspector v2 (`2.20.0`) requires Node `^22.23.4 || ^24.22.1 || >=26.12.1` above global Node `v22.23.2`; warm MCP cart calls take `~4.9–7.3 s` (`16.805 s` sequential owner average across the 4 tools).
+- Context — Official Node `v22.24.0` satisfies Inspector v2's engine range without changing the global Node installation or bypassing engine checks. Code inspection confirmed `store.evaluation` (`6` RTTs), redundant `context.loadProfile()` before cart ops (`4` RTTs), and `getOrCreateCart()` re-locking lock `2` (`2` RTTs on empty cart).
+- Selected approach — Download SHA-256-verified Node `v22.24.0` into an isolated scratch folder outside the repository to run `@modelcontextprotocol/inspector@2.20.0 --cli` (including `--strict` schema validation). Retain Inspector v1.0.9 owner browser verification and CLI evidence historically, keep `K29` open strictly for v2.20.0 browser UI + public TLS, record the `--strict` nullable-type warning for Phase 7 Gemini conversion, and document the three round-trip findings as Phase 6D optimization targets without adding unsafe auth caching or changing lock order.
+- Alternatives considered — Globally upgrading Node.js, bypassing engine checks on `v22.23.2`, adding in-memory credential/profile caching, or refactoring cart locks during Phase 6B-1 finalization.
+- Why this approach was selected — Verifies genuine Inspector v2 interoperability safely with zero impact on project runtime, lockfile or security guarantees.
+- Why other approaches were rejected — Global upgrades risk environment drift; engine bypasses mask unsupported runtimes; auth caching weakens immediate revocation; premature lock refactoring risks concurrency regressions outside Phase 6B-1 scope.
+- Advantages — Confirmed zero error-severity schema portability issues across all four tools on Inspector v2, captured one real Gemini-relevant nullable warning early, and preserved strict security invariants.
+- Disadvantages — Inspector v2 browser UI remains untested interactively; warm latency stays elevated until Phase 6D round-trip optimization.
+- Trade-offs and security implications — Keep zero credential caching and strict transaction-local RLS. Defer single-trip auth/cart optimizations to a dedicated reviewed Phase 6D pass.
+- Affected files — docs/MCP.md, docs/TESTING.md, docs/KNOWN_ISSUES.md, docs/HANDOFF.md, docs/FLOW.md
+- Verification method — Isolated Node `v22.24.0` (SHA-256 verified) + `@modelcontextprotocol/inspector@2.20.0 --cli` passed all 10 checks (`UNAUTH` exit `3`, `tools/list --strict` exit `0`, 4 tools, 3 `isError` exit `5` errors, `clear`, logout HTTP `204`).
+- Related decisions — DEC-066, DEC-071, DEC-074

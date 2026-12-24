@@ -221,3 +221,9 @@ Phase 5B applies the following safeguards:
 - Independent server-side authorization (never trusting model booleans or client flags).
 
 The original Phase 5A routes create no orders. Stale removals remain possible. Additions, increases and replacements check every resulting line. Only successful placement clears temporary restrictions and the explicit cap. Permanent profile preferences persist.
+
+## MCP edits and snapshot fields · P6B1-001
+
+[add_to_cart](MCP.md#edits-for-multi-turn-clients) maps five actions onto the existing locked services. The adapter passes idempotencyKey separately, like the REST header. Use the same parsed request, owner, action and key for replay. Different actions have independent key namespaces. When an edit could have committed, check view_cart or use an exact keyed retry.
+
+New cart responses, including REST and durable snapshots, add effectiveDiet and excludedAllergens from the transaction's profile and narrowed rules. Both are optional on historical replay JSON. These values describe that snapshot and do not alter the stored profile. A replay after a profile change can describe older eligibility. Re-read before the next decision. MCP removes internal cart IDs, free-text hours and warning messages, retaining warning codes and any affected dish ID. Stale rows may have null fields. A missing price is unknown. checkoutEligible only allows a preview request. `P6B1-002` confirmed `cartOutput` inherits the optional replay fields cleanly and verified `DEC-046` preview-only semantics across both SDK and Inspector v2.20.0 CLI checks.

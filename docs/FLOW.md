@@ -595,3 +595,84 @@ SDK 2025 exchanges use the stateless Streamable HTTP fallback, including request
 ## P6A-002 independent audit · Google Antigravity · 2026-12-24
 
 Verified every Phase 6A call path directly against source (`apps/server/src/app.ts`, `auth/routes.ts`, `auth/store.ts`, `auth/tokens.ts`, `config/env.ts`, `mcp/http.ts`, `mcp/server.ts`, `scripts/verify-mcp.mjs`, `tests/mcp.test.ts`). Confirmed single `evaluationIdentity` lookup per `/mcp` request; `store.evaluation(hash)` executes `6` sequential PostgreSQL round trips (`BEGIN`, `set_config(digest)`, `evaluation_tokens` select, `set_config(owner)`, `users` select, `COMMIT`), explaining the `~1.1–1.4 s` warm latency against Frankfurt RTT (`DEC-071`). Confirmed `headersDistinct` checks, `inflate: false`, credential header stripping before `handler.fetch`, `maxSubscriptions: 0`, and empty production `registry`. No production files modified during `P6A-002`.
+
+## P6B1-001 session · OpenAI Codex · 2026-12-24
+
+- Files created — mcp/tools.ts, schemas.ts and results.ts under apps/server/src, scripts/verify-mcp-commerce.mjs, tests/mcp-client.ts, tests/expected-dishes.ts and tests/mcp-commerce.test.ts.
+- Files modified — app.ts and mcp/server.ts, shared commerce/cart contracts, commerce index and cart pricing, verify-mcp.mjs, package.json, MCP and sample tests, [documentation inventory](CHANGELOG.md).
+- Functions added and modified — rows below. Moved toolResult and toolFailure, SDK test lifecycle and expectedDishes into reusable modules. No public REST operation removed.
+- Previous flow — authenticated empty discovery. Updated flow — one registrar per request, four commerce operations and isolated test registrars.
+- Reason — implement the first half of the brief's MCP surface without duplicating safety rules. DEC-072 through DEC-075. [Exact examples](MCP.md#exact-examples).
+- Actual verification — 293 tests, both live SDK scripts, Inspector 1.0.9 CLI, REST catalogue and cart, all-field parity and runtime checks passed. See [evidence](TESTING.md).
+
+```mermaid
+flowchart TD
+    POST[POST /mcp] --> Boundary[mcpEndpoint and processRequest]
+    Boundary --> Auth[evaluationIdentity and store.evaluation]
+    Auth -->|invalid| Deny[401]
+    Auth -->|owner| SDK[createMcpHandler and createMcpServer]
+    SDK --> Reg[commerceTools registerTool]
+    Reg -->|tools/list| List[Four names and schemas]
+    Reg -->|tools/call| Args[Strict input validation]
+    Args --> Run[run checks signals and loadProfile]
+    Run --> Search[search_restaurants]
+    Run --> Menu[get_menu]
+    Run --> Edit[add_to_cart]
+    Run --> View[view_cart]
+    Search --> Query[catalogue discovery]
+    Menu --> QueryMenu[catalogue menu]
+    Query --> Read[Owner scoped read and eligibility]
+    QueryMenu --> Read
+    Edit --> Write[edit dispatch and replay]
+    View --> Get[getCart]
+    Write --> Locked[Owner and profile locks plus cart lock]
+    Get --> Locked
+    Locked --> Cart[Hydrate and validate cart]
+    Cart --> Out[Public projection and toolResult]
+    Read --> Out
+    Run -->|caught domain or internal error| Fail[toolFailure]
+    Out --> Client[SDK response]
+    Fail --> Client
+```
+
+```mermaid
+sequenceDiagram
+  participant C as Authenticated client
+  participant T as add_to_cart
+  participant S as Cart service
+  participant D as Restricted PostgreSQL
+  C->>T: replace D0618 with D0602, quantity 1, key and version
+  T->>S: replaceItem with profile, original ID, fields and key
+  S->>D: BEGIN, set owner, lock profile then cart, reload current
+  S->>D: Look up owner, operation and key digest
+  alt Matching prior request
+    D-->>S: Original result before version check
+  else Fresh request
+    S->>D: Load cart, lines, dish and restaurant
+    S->>S: Check version, narrowed rules, merged quantity and priced proposal
+    S->>D: Update both lines, increment version once and store replay
+  end
+  S->>D: Commit on success or roll back on error
+  S-->>T: Snapshot or rejection
+  T-->>C: Validated cart or isError with safe code
+```
+
+Paths are relative to apps/server/src unless specified. The original Phase 6A boundary, authentication, limits, negotiation and disposal rows above still apply.
+
+| File and function | Purpose and inputs | Return | Caller and calls | DB / effects | Failure |
+| --- | --- | --- | --- | --- | --- |
+| app.ts createApp, mcp/server.ts createMcpServer | Version, context and optional services | App and per-exchange SDK server | Existing processRequest invokes factory and commerceTools registrar | No database access during registration | Test registrar replaces default only when injected |
+| mcp/tools.ts commerceTools | Bind catalogue and createCartService | Registrar for four names | createApp and default factory use SDK registerTool with schemas.ts objects | No per-user state held in shared services | SDK rejects unknown tools and invalid argument shapes before service work |
+| tools.ts run | Context, SDK signal and business callback | MCP result | All four callbacks check signals around loadProfile, check identity and invoke work | store.profile reads current user, address and profile under owner RLS | Missing or mismatched profile fails closed. Aborted calls stop before dispatch. Caught errors go to toolFailure |
+| tools.ts search_restaurants callback, packages/commerce/src/index.ts query and catalogue | Native filters, q for restaurant and dishName for dish | Page with one representative per restaurant | run calls discoverySchema, restrictions, repository.read, eligibility, estimate, price, sortKey and page | One catalogue transaction with owner and city restrictions. Only qualifying dishes reach the per-restaurant minimum and count | Empty page succeeds. Bad ranges, city and unsupported exclusions give domain errors |
+| tools.ts get_menu callback | restaurantId plus dish filters | Restaurant and paginated dishes | run calls catalogue menu, same reader and policies, menuResponseSchema | Single restaurant query and projected dish rows, sorted before paging | Missing/inaccessible restaurant fails. Closed menu rows cannot be ordered |
+| tools.ts applied and restaurantLabel, results.ts catalogueLabel | Validated profile, request and display fields | Applied safety filters and bounded labels | Both read callbacks reuse discoverySchema and restrictions. cartResult also uses catalogueLabel | No writes or raw description access | Suspect names fall back to ID, cuisine to Unspecified |
+| schemas.ts editInput refinement, tools.ts edit | Action, optional key, version and action fields | Cart promise | add_to_cart calls addItem, setItemQuantity, removeItem, replaceItem or clearCart | Existing mutate → prismaCartStore.transact → locked → current → replay. Load item rows, validate updates and commit under owner scope | Inappropriate fields fail before storage. Stale versions, key conflicts, safety failures and write faults cannot partially commit |
+| tools.ts view_cart callback and commerce cart/pricing.ts buildCartResponse | Empty input and authenticated profile | Versioned snapshot | getCart calls transact, current, getOrCreateCart, listItems, effectiveCartRestrictions and hydrate | First read may initialize an empty cart. Project current items, estimates, effective diet and exclusions, never increment on read | Missing items remain removable, warnings block preview when applicable |
+| tools.ts cartResult, results.ts toolResult | Public data and text summary | structuredContent and text | Both cart callbacks strip private fields. All four handlers parse output schemas before SDK validation | No profile, cart or order writes during formatting | Projection errors map to INTERNAL_ERROR |
+| results.ts toolFailure | Unknown exception | isError, code and JSON text, _meta.error | run maps CartError and SearchError through fixed messages and per-code detail schemas | No logging or storage | Omit invalid details. Unknown failures get no diagnostics |
+| scripts/verify-mcp.mjs list and scripts/verify-mcp-commerce.mjs verifyCommerce | Port, live clients and local fixtures | Timings and exit status | test:mcp:commerce reuses issue, connect, list, timed, revoke and denied. tests/expected-dishes.ts expectedDishes computes independent matches | Two synthetic identities, carts and replay records. No orders | Only stage reported. Finally closes clients and retries outstanding revocations |
+
+## P6B1-002 independent audit · Google Antigravity · 2026-12-24
+
+Re-verified every Phase 6B-1 execution path against source (`apps/server/src/app.ts`, `mcp/{server,tools,schemas,results}.ts`, `packages/shared/src/{commerce,cart}.ts`, `packages/commerce/src/{index,cart/pricing,cart/validation,cart/repository}.ts`, `scripts/{verify-mcp,verify-mcp-commerce}.mjs`, `tests/{expected-dishes,mcp-client,mcp,mcp-commerce,sample-intent}.test.ts`). Confirmed `tools.ts` `run()` executes `context.loadProfile()` (`4` RTTs) prior to `cart.*` which reloads `current()` inside `locked()` (`1` then `2`), and `repository.ts` `getOrCreateCart()` re-acquires lock `2` and rechecks `cart.findUnique` (`2` extra RTTs on empty cart). Recorded as Phase 6D targets (`K30`, `DEC-076`). Confirmed `catalogueLabel` drops `0` restaurants, cuisines or dishes on the real dataset. No production files modified during `P6B1-002`.

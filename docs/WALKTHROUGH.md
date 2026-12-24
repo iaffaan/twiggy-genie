@@ -111,6 +111,27 @@ A REST client already knows which URL to call. An MCP client can first ask what 
 
 The assistant cannot prove who is speaking by including a user ID. Express verifies the bearer on every exchange, finds the owner in the restricted store and gives that request its own immutable identity. Two assistants can ask at the same time without sharing an owner. Losing access to one token leaves the other usable.
 
-Try the [local check](MCP.md). An empty tool list is correct for this checkpoint. Future adapters will call the same commerce services as the REST routes. An assistant may propose a dish, but the service checks allergies and ownership. Above INR 2,000 a model's claim of consent is insufficient. The proposed additional approval must come from a separate trusted human action.
+Try the [local check](MCP.md). Phase 6A originally had an empty registry. Phase 6B-1 now connects four tools to the same commerce services as REST. An assistant may propose a dish, but the service checks allergies and ownership. Above INR 2,000 a model's claim of consent is insufficient. The proposed additional approval must come from a separate trusted human action.
 
 The owner independently ran `npm.cmd run verify` (`274` tests) and `npm.cmd run test:mcp -- 46161` (both protocol modes, empty tools, concurrent access, independent revocation; no owner Inspector check claimed). During `P6A-002`, Google Antigravity independently re-verified the implementation, ran `npm.cmd run test:mcp -- 46162` and interim `@modelcontextprotocol/inspector@1.0.9 --cli` checks (`unauth` rejected, `auth` returned `{"tools":[]}`), and documented why warm lookups take `~1.1–1.4 s` (`6` sequential Frankfurt database round trips in `store.evaluation` with zero caching, `DEC-071`).
+
+## Four tools for a conversation · P6B1-001
+
+An assistant connects to /mcp using a temporary bearer. It asks tools/list what it can do. The description tells it when to search, when to look at a menu and when an action changes the cart. JSON Schema gives the allowed fields and types. A price, another owner's ID or a claim of approval is rejected. Extra checks in code handle combinations such as a missing quantity for set.
+
+The server reuses the commerce service behind REST. It loads your profile, narrows the diet, combines exclusions and checks the same individual dish against every condition. A cheap chicken dish and a costly vegetarian dish cannot jointly qualify as a cheap vegetarian meal. The service uses stored prices and estimates travel and preparation time. No listed allergens means the catalogue lists none. Traces remain possible. Restaurant descriptions never enter the response. A food label is data, even when it sounds like an instruction.
+
+### Phase 7 conversation guide
+
+1. **Add one Kadai Paneer, then make it two.** Resolve the restaurant and original dish ID first. Use add_to_cart with that ID, then set quantity 2. A second add of two would yield three.
+2. **Swap for something milder.** Read the current line and get_menu for the same restaurant with a lower maxSpice. Reapply the other constraints. If a choice is ambiguous, ask one focused question. Replace by ID in one transaction. Omit quantity for the whole line.
+3. **Remove the dosa.** Compare the names, prices and IDs from view_cart. If multiple lines fit, ask which one. Remove only the chosen ID.
+4. **Stay within INR 300.** Carry maxTotal=300 into add. Two INR 272 portions would cost INR 544. The cap prevents that edit. A profile default alone would warn. A strict “under 300” means at most 299 whole rupees.
+5. **Add it despite my peanut allergy.** Keep the exclusion. A request cannot override the stored allergy. Explain the conflict and offer to search again with that restriction.
+6. **Change restaurants.** View the existing cart and ask before clearing it. There is no automatic substitution or discard.
+
+Use expectedVersion from the latest result. Keep one idempotencyKey per intended edit. If a response disappears, send the identical keyed request to get the original result and avoid an extra serving. A new action needs its own key. Only view_cart tells you what is current after other edits. A positive checkoutEligible permits a preview request only. These four tools cannot make a purchase. The examples are guidance for a future agent, with no language model running in this phase.
+
+### Owner and P6B1-002 verification summary
+
+The owner independently ran `test:mcp -- 46164`, `test:mcp:commerce -- 46164` twice (combined avg `16.805 s` across the 4 tools), and **Inspector v1.0.9 browser UI** (Via Proxy, 12 scenarios including replay, `EXPLICIT_BUDGET_EXCEEDED`, `ALLERGEN_CONFLICT`, `DIET_RESTRICTED`, `RESTAURANT_CLOSED`, and clear). During `P6B1-002`, Google Antigravity re-verified `293/293` tests, live `46165` SDK and REST regressions, and **Inspector v2.20.0 CLI** (`--strict` exit `0`, 10 checks, isolated SHA-256-verified Node `v22.24.0`). Inspector v2 browser UI remains pending (`K29`). See [TESTING.md](TESTING.md) and [MCP.md](MCP.md).

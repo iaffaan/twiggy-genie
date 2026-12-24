@@ -1,5 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/server";
-import { CartError, SearchError } from "@twiggy/commerce";
+import { commerceTools } from "./tools.js";
+export { toolFailure, toolResult } from "./results.js";
 import type { Identity } from "@twiggy/shared";
 import type { Store } from "../auth/store.js";
 
@@ -23,7 +24,7 @@ export type RequestContext = Readonly<{
 
 // Registrars use the SDK's registerTool with strict object schemas for both directions.
 export type RegisterTools = (server: McpServer, context: RequestContext) => void;
-const registry: Partial<Record<(typeof plannedTools)[number], RegisterTools>> = {};
+const registry = commerceTools();
 
 export function createMcpServer(
   version: string,
@@ -39,17 +40,6 @@ export function createMcpServer(
       maxToolInputElements: 256,
     },
   );
-  for (const name of plannedTools) registry[name]?.(server, context);
-  register?.(server, context);
+  (register ?? registry)(server, context);
   return server;
-}
-
-// Call only with an allowlisted, schema-validated public projection and safe summary.
-export function toolResult<T extends Record<string, unknown>>(structuredContent: T, text: string) {
-  return { structuredContent, content: [{ type: "text" as const, text }] };
-}
-export function toolFailure(error: unknown) {
-  const known = error instanceof CartError || error instanceof SearchError;
-  const code = known && /^[A-Z][A-Z0-9_]{1,63}$/.test(error.code) ? error.code : "INTERNAL_ERROR";
-  return { isError: true, content: [{ type: "text" as const, text: code }] };
 }

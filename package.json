@@ -36,6 +36,7 @@
     "db:studio": "node --import tsx packages/database/src/admin.ts studio",
     "test:db": "npm run db:migrate:status && npm run db:verify",
     "test:mcp": "node scripts/verify-mcp.mjs",
+    "test:mcp:commerce": "node --import tsx scripts/verify-mcp.mjs --commerce",
     "test:runtime": "npm run db:build && node scripts/verify-runtime.mjs"
   },
   "devDependencies": {

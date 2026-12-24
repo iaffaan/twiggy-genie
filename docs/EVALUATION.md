@@ -33,3 +33,7 @@ Enforce profile restrictions and approval globally. Check requested cuisine, spi
 - Average tool calls = total attempted invocations including errors divided by 40. Exclude discovery.
 - Measure elapsed wall time per case from first prompt to terminal result, including tool waits. Report mean and p95, with timeouts flagged.
 - Sum model input and output usage at recorded rates, including retries and any other billable calls. Publish currency, total and per-case mean. Mark absent usage unavailable, never zero by assumption.
+
+## Phase 6B-1 component regression
+
+The [SDK tests](../tests/mcp-commerce.test.ts) and [live check](../scripts/verify-mcp-commerce.mjs) share a source-derived expectation with the REST sample. The independent calculation uses the spherical law of cosines and the v1 Bengaluru point. The requested regression uses inclusive maxTotal=300, minSpice=4, maxEta=30. See [results](TESTING.md). These are component tests. No intent was scored as an end-to-end M6 success.

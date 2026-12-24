@@ -15,7 +15,7 @@ flowchart TD
   Sort --> JSON[Validate allowlisted response]
 ```
 
-The private @twiggy/commerce workspace accepts a trusted, server-resolved profile and untrusted filters. The HTTP adapter uses the [registered cookie or evaluation bearer](AUTHENTICATION.md). A future MCP adapter must verify the principal and reload their profile before calling the same catalogue service. Never use a caller-supplied profile, city override, owner ID or model output to grant access. Search does not reserve items or authorize purchases.
+The private @twiggy/commerce workspace accepts a trusted, server-resolved profile and untrusted filters. The HTTP adapter uses the [registered cookie or evaluation bearer](AUTHENTICATION.md). The MCP adapter verifies the principal and reloads their profile before calling the same catalogue service. Never use a caller-supplied profile, city override, owner ID or model output to grant access. Search does not reserve items or authorize purchases.
 
 ## GET routes under /api
 
@@ -89,3 +89,7 @@ Strict inputs reject unexpected keys, repeated scalar parameters, contradictory 
 The [read migration](../packages/database/prisma/migrations/20261224000100_catalogue_reads/migration.sql) grants column SELECT only. Restaurant visibility follows an active owner's saved city and dishes inherit that scope. The repository sets owner only inside a transaction. Existing city/open/cuisine and restaurant/category/price indexes support selection. Prisma uses a nested selection, avoiding an application query per restaurant. Text matching, final checks and sorting operate on city candidates (currently at most 500 dishes). Reconsider query plans and pagination cost at larger scale. See [verification](TESTING.md).
 
 Phase 5A extends `@twiggy/commerce` with [persistent cart management](CART.md) under `packages/commerce/src/cart/`, reusing `compatible()`, `distance()`, `estimate()` and `price()` from `policy.ts`. Search-oriented budget filtering remains separate from cart soft default-budget warnings and hard explicit-budget caps.
+
+## MCP discovery and menu · P6B1-001
+
+The [MCP contract](MCP.md#phase-6b-1-operator-contract) uses the existing catalogue service. Its internal discovery resource adds dishName substring matching before eligibility and aggregation. The REST routes retain their strict query sets. Each example comes from that restaurant's qualifying dishes, sorted conceptually by minimum price then ID. A restaurant's fastest matching ETA can differ from the example ETA. Ask get_menu with q for a specific dish name, repeat relevant filters and follow pagination. Restaurant and menu limits apply to one serving, including the delivery fee for maxTotal. There is no automatic transfer of search filters to cart state. `P6B1-002` verified `catalogueLabel` drops `0` of `120` restaurants, `0` cuisines and `0` of `3,000` dishes on the original dataset.

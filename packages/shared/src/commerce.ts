@@ -80,6 +80,7 @@ const filters = z
     (v) => (v.minSpice ?? 0) <= (v.maxSpice ?? 5) && (v.minPrice ?? 0) <= (v.maxPrice ?? Infinity),
   );
 export const restaurantSearchSchema = filters;
+export const discoverySchema = filters.safeExtend({ dishName: text.optional() });
 export const dishSearchSchema = filters;
 export const menuSchema = filters;
 export type Search = z.infer<typeof filters>;
@@ -149,6 +150,24 @@ export const paginationSchema = z.strictObject({
 export const restaurantsSchema = z.strictObject({
   items: z.array(restaurantSchema),
   pagination: paginationSchema,
+});
+export const discoveryResponseSchema = restaurantsSchema.extend({
+  items: z.array(
+    restaurantSchema.extend({
+      representative: dishSchema.pick({
+        id: true,
+        name: true,
+        price: true,
+        estimatedTotal: true,
+        etaMinutes: true,
+        vegType: true,
+        jainFriendly: true,
+        allergens: true,
+        spiceLevel: true,
+        rating: true,
+      }),
+    }),
+  ),
 });
 export const dishesSchema = z.strictObject({
   items: z.array(dishSchema),

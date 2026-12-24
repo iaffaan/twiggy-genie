@@ -2,6 +2,47 @@
 
 ## Current checkpoint
 
+P6B1-002 / Google Antigravity (Gemini Helium, Extra High) / 2026-12-24 / Verified Phase 6B-1 Git checkpoint on `main`, parent commit `d227a2339d27856cc6c588dc3a0e31a36d91d6b9` (`P6A-002`). Original Phase 6B-1 implementation (`P6B1-001`) by OpenAI Codex; independent engineering, security, interoperability, performance and Inspector v2.20.0 CLI migration audit plus Git checkpoint (`P6B1-002`) by Google Antigravity. Resolve this commit with `git log -1 --format=%H --grep="^feat: expose authenticated MCP restaurant discovery, personalized menus and transactional cart tools$"`. Preserve all prior Codex and Antigravity history below. Start with [MCP.md](MCP.md), [TESTING.md](TESTING.md), [FLOW.md](FLOW.md), `DEC-053` and `DEC-072` through `DEC-076`.
+
+## Evidence and failed approaches
+
+- **Audit verdict:** Zero critical/high/medium defects; zero production code, schema, dependency or migration edits needed in `P6B1-002`. Exactly four production MCP tools (`search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`). Verified `catalogueLabel` drops `0` of `120` restaurants / `3,000` dishes; `effectiveDiet`/`excludedAllergens` stay optional for historical replay compatibility; `DEC-046` preserved (`checkoutEligible` = preview only).
+- **Automated & DB verification (`P6B1-002`):** `npm.cmd run verify` passed (**11 test files / 293 tests**, strict `typecheck`, `lint` 0 warnings, Prettier `format:check`, full builds including Next.js `16.5.3` Turbopack). `npm.cmd run db:migrate:status`, `db:verify` (`120` restaurants, `3,000` dishes, `6` cities unchanged), and `test:runtime` all passed.
+- **Live SDK, REST & Inspector evidence:** Owner independently verified `test:mcp -- 46164`, `test:mcp:commerce -- 46164` ×2 (combined avg `16.805s`: search `3.236s`, menu `3.177s`, add `5.461s`, view `4.931s`), and **Inspector v1.0.9 browser UI** (12 scenarios, Via Proxy — manual `$user.token` revocation remains owner-controlled). Antigravity ran `test:mcp -- 46165`, `test:mcp:commerce -- 46165`, `verify-commerce.ps1 -Port 46165`, `verify-cart.ps1 -Port 46165` (all PASS, tokens revoked), plus **Inspector v2.20.0 CLI** on `46166` under isolated SHA-256-verified Node `v22.24.0` (all 10 checks PASS, `--strict` exit `0` with 1 non-blocking nullable `type: ["string","null"]` warning for Phase 7 Gemini conversion, logout HTTP `204`). Global Node `v22.23.2` untouched. Inspector v2.20.0 **browser UI** remains open (`K29`).
+- **Performance findings (`K30`, `DEC-076`):** `store.evaluation` (`6` RTTs), redundant `context.loadProfile()` before cart ops (`4` RTTs in `tools.ts`), and `getOrCreateCart` double-locking lock `2` (`2` RTTs on empty cart in `repository.ts`). No unsafe caching or lock changes introduced; recorded for Phase 6D.
+
+## Next authorized work
+
+Stop after publishing and verifying `P6B1-002`. Do **not** begin Phase 6B-2 without explicit authorization. For Phase 6B-2, recover via `AGENTS.md` and `docs/HANDOFF.md`, implement only the remaining four tools (`preview_order`, `place_order`, `track_order`, `cancel_order`) reusing `@twiggy/commerce` directly, preserve `DEC-053` / `DEC-070` (no evaluator bypass above ₹2,000; resolve external browser pairing & passkey security review before enabling high-value approval), keep `confirmationId`/`challengeId`/credentials/worker `order_id`s out of URLs/logs/model context, and track `K17`, `K20`, `K22`, `K23`, `K24`, `K25`, `K27`, `K28`, `K29` (v2 browser UI + TLS), and `K30` (Phase 6D optimization).
+
+## Historical P6B1-001
+
+P6B1-001 / OpenAI Codex / 2026-12-24. Clean start at d227a2339d27856cc6c588dc3a0e31a36d91d6b9 (P6A-002, DEC-071). Authorized only for discovery, menu, edit and cart view. No order tools, commits, staging, migration or seed.
+
+### Evidence and failed approaches
+
+- Complete, unstaged and uncommitted for owner review. npm.cmd run verify passed, 293/293 tests, 24 docs and 75 decisions. Final git diff --check, unstaged inventory and scoped credential scan clean. Both 46163 and 46164 listeners stopped. Read-only aggregate confirmed 23 synthetic credentials issued and 23 revoked. Synthetic evaluation, cart and replay records persist. No orders. See [testing](TESTING.md#p6b1-001--2026-12-24--openai-codex), [traceability](MCP.md#phase-6b-1-requirement-traceability), [files](CHANGELOG.md) and [flows](FLOW.md). Browser Inspector and v2 remain unverified (K29). K30 latency persists.
+
+### Implementation milestones, newest first
+
+- Final compiled 46164 SDK discovery and commerce reruns passed, four credentials revoked and revoked requests denied. Inspector CLI 1.0.9 positive and negative rerun passed. Standalone npm.cmd run typecheck, lint, format:check (after Prettier), test (293/293), build and docs:check passed. DEC-072 through DEC-075 added.
+
+- REST cart A–K, all-field db:verify and rollback-only test:runtime passed. Stopped 46163. Compiled API on 46164 with simulation disabled. Revised CLI passed all calls including error, clear and logout 204. First format check flagged tools.ts after switching to SDK ctx.mcpReq.signal.
+
+- Live SDK discovery and commerce both passed on 46163 (four users revoked) and REST catalogue passed (seven revoked). First cached Inspector 1.0.9 CLI run passed discovery, search, menu, edit and view, then failed on DIET_RESTRICTED because v1 validates any structuredContent against the success schema. Token revoked (204), synthetic cart retained. Changed failures to isError, code and JSON text plus _meta.error. Tests added in tests/mcp-commerce.test.ts, shared SDK and oracle helpers, npm.cmd run test:mcp:commerce -- 46163.
+
+- Wired four tools via apps/server/src/app.ts and mcp/{server,schemas,tools,results}.ts. Cart pricing and shared schema now include effective restrictions from the locked snapshot (optional for old replay records). Updated tests/mcp.test.ts and scripts/verify-mcp.mjs discovery expectations. Hosted npm.cmd run db:migrate:status failed in network sandbox, passed with approved network access.
+
+- Baseline npm.cmd run test passed 274/274. Added discovery-only dishName and cheapest qualifying example (tie by ID) to packages/shared/src/commerce.ts and packages/commerce/src/index.ts.
+
+- Recovery confirmed SDK server/client 2.6.0 and node adapter 2.1.3, empty registry, six auth trips. The 6A proposal needed a catalogue extension for dish text and representative matches because REST summaries discard individual matches. Cart edits support extra restrictions on add/replace, and replay keys are owner and operation scoped.
+
+## Next authorized work
+
+Stop at P6B1-001. For independent verification follow AGENTS.md, run git status --short -uall, git log -5 --oneline, git diff and git diff --cached and inspect the seven untracked source and test files. Run npm.cmd run verify and the [PowerShell commands](TESTING.md#manual-powershell-verification) with simulation disabled. Review DEC-072 to DEC-075. Do not stage, commit, push or begin 6B-2 without authorization. DEC-053 and DEC-070 still require an independently reviewed human approval path before external high-value placement. No evaluator exception.
+
+## Historical P6A-002
+
 P6A-002 / Google Antigravity (Gemini Helium, Extra High) / 2026-12-24 / Verified Phase 6A Git checkpoint on `main`, parent commit `f6a5e2b07ee7816a26d7fe1549cfe7f98802eb3c` (`P5C-002`). Original Phase 6A implementation (`P6A-001`) by OpenAI Codex; independent engineering, security, protocol compatibility, performance and Inspector CLI audit plus Git checkpoint (`P6A-002`) by Google Antigravity. Resolve this commit with `git log -1 --format=%H --grep="^feat: integrate authenticated MCP Streamable HTTP server foundation and protocol verification$"`. Preserve all prior Codex and Antigravity history below. Start with [MCP.md](MCP.md), [TESTING.md](TESTING.md), [FLOW.md](FLOW.md), `DEC-053` and `DEC-066` through `DEC-071`.
 
 ## Evidence and failed approaches

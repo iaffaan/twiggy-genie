@@ -99,3 +99,13 @@ Added the [MCP server foundation](MCP.md) to the existing Express listener using
 ## P6A-002 · 2026-12-24 · Google Antigravity (Gemini Helium, Extra High)
 
 Completed independent engineering, security, protocol compatibility, performance and Phase 6B readiness audit of Codex's Phase 6A foundation. Confirmed latest official SDK v2 packages, 11-package lockfile delta, zero code defects, zero security regressions, `274` passing tests, DB status/parity/runtime checks, live `test:mcp -- 46162` SDK v2 verification, and interim `@modelcontextprotocol/inspector@1.0.9 --cli` verification (`unauth` exit `1` `-32000 Unauthorized`, `auth` exit `0` empty tools; `2.20.0` UI/CLI still needs Node `>=22.23.4`). Recorded owner's `test:mcp -- 46161` and `274`-test results separately (no owner Inspector check claimed). Identified `store.evaluation` 6 sequential PostgreSQL round trips as the measured latency baseline (`DEC-071`; no caching added). No production code, migrations or seeds modified during finalization.
+
+## P6B1-001 · 2026-12-24 · OpenAI Codex
+
+- Registered search_restaurants, get_menu, add_to_cart and view_cart on the authenticated SDK endpoint. Added single-pass example selection and two optional effective-restriction fields on cart snapshots.
+- Added official-client regressions, shared fixture calculation, live commerce verification and Inspector-compatible error details. No new dependency, migration, seed, frontend change or order tool.
+- New files and source edits are listed in [flow](FLOW.md#p6b1-001-session--openai-codex--2026-12-24). Updated README, ARCHITECTURE and docs/{CART,CHANGELOG,COMMERCE,DECISION,DEVELOPMENT_PLAN,EVALUATION,FLOW,HANDOFF,KNOWN_ISSUES,MCP,PROGRESS,SECURITY,TESTING,WALKTHROUGH}.md. Decisions DEC-072 to DEC-075.
+
+## P6B1-002 · 2026-12-24 · Google Antigravity (Gemini Helium, Extra High)
+
+Completed independent engineering, security, completeness, interoperability, performance and Inspector v2 migration audit of Codex's Phase 6B-1 implementation. Zero production defects, schema edits or dependency additions required. Confirmed exact four production MCP tools, `catalogueLabel` `0` false drops across `120` restaurants / `3,000` dishes, legacy replay compatibility for optional `effectiveDiet`/`excludedAllergens`, `DEC-046` preview-only boundary, `293/293` passing tests, DB status/parity/runtime checks, live `46165` SDK + REST suites, and **Inspector v2.20.0 CLI** (`--strict` exit `0`, 10 checks, logout `204`) on isolated SHA-256-verified Node `v22.24.0` (global Node `v22.23.2` untouched). Recorded owner's `46164` runs, `16.805s` baseline and Inspector v1.0.9 browser UI (12 scenarios) separately, plus `DEC-076` Phase 6D optimization targets. Inspector v2.20.0 browser UI remains open under `K29`.

@@ -1,6 +1,6 @@
-# Twiggy Genie MCP foundation · Phase 6A
+# Twiggy Genie MCP · Phase 6B-1
 
-MCP (Model Context Protocol) gives a host a standard way to discover server capabilities and call typed tools. This endpoint currently advertises the tools capability with an **empty list**. There are no commerce, debug or administrative tools. No deployment or OAuth authorization server is included.
+MCP (Model Context Protocol) gives a host a standard way to discover server capabilities and call typed tools. This endpoint advertises exactly **search_restaurants, get_menu, add_to_cart and view_cart**. See the [contract and examples](#phase-6b-1-operator-contract). It exposes no order, debug or administrative tools. No deployment or OAuth authorization server is included.
 
 ## Implementation and sources
 
@@ -30,7 +30,7 @@ Accept: application/json, text/event-stream
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"owner-check","version":"1.0"}}}
 ```
 
-Repeat the authorization and media headers and add `MCP-Protocol-Version: 2025-11-25` on subsequent POSTs. Send `{"jsonrpc":"2.0","method":"notifications/initialized"}` followed in a separate request by `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`. Expect tools equal to an empty array. Revoke through authenticated POST `/api/auth/logout`.
+Repeat the authorization and media headers and add `MCP-Protocol-Version: 2025-11-25` on subsequent POSTs. Send `{"jsonrpc":"2.0","method":"notifications/initialized"}` followed in a separate request by `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`. Expect the four names above. Revoke through authenticated POST `/api/auth/logout`.
 
 ## Authentication and trust boundaries
 
@@ -38,7 +38,7 @@ Only the existing hashed, expiring, revocable evaluation bearer is accepted. The
 
 Exact Host defaults are localhost, 127.0.0.1 and [::1] on the actual port. Set MCP_ALLOWED_HOSTS to comma-separated authorities for a trusted TLS gateway preserving Host. Configure MCP_ALLOWED_ORIGINS with exact scheme/host/port origins, replacing WEB_ORIGIN for this endpoint. Neither wildcard nor null origins are allowed. Native clients can omit Origin. Forwarded headers are not trusted. A proxy deployment needs an explicit edge rate policy since a shared proxy appears as a single peer. Keep local verification on a trusted machine and avoid publishing the development listener.
 
-The endpoint limits each peer to 240 requests per minute per process, 32 concurrent exchanges per app, a 45-second response deadline and 16 KiB uncompressed JSON. A disconnected caller aborts the context. A database operation already executing may run to its transaction timeout. Future mutators must check cancellation before starting work and use durable replay for uncertain outcomes. No identity or profile cache. Keep logs to request metadata, never tokens, input, raw exceptions or approval evidence. The SDK diagnostic logger is disabled here.
+The endpoint limits each peer to 240 requests per minute per process, 32 concurrent exchanges per app, a 45-second response deadline and 16 KiB uncompressed JSON. A disconnected caller aborts the context. A database operation already executing may run to its transaction timeout. Cart edits check cancellation before starting work. Supply a durable key for uncertain outcomes. No identity or profile cache. Keep logs to request metadata, never tokens, input, raw exceptions or approval evidence. The SDK diagnostic logger is disabled here.
 
 | Failure | Server behavior |
 | --- | --- |
@@ -51,26 +51,26 @@ The endpoint limits each peer to 240 requests per minute per process, 32 concurr
 | Unsupported method | -32601 inside legacy SSE or modern HTTP 404 JSON |
 | Unregistered tool | SDK error, no execution |
 | Unhandled authentication/storage error | Sanitized 500, no driver text |
-| Future tool validation or business rejection | SDK schema errors or isError with safe commerce code. Never return database details |
+| Tool validation or business rejection | SDK schema errors or isError with safe commerce code. Never return database details |
 
-## Tool registration and Phase 6B contract proposal
+## Implemented tools and remaining order proposals
 
-[createMcpServer](../apps/server/src/mcp/server.ts) reserves eight registry keys. Production registers none. Registrars must use SDK registerTool with strict Zod object input, structured output, reviewed text and accurate annotations. Use toolResult for a validated, public projection. Catch known CartError and SearchError in handlers with toolFailure. Preserve codes such as PRICE_CHANGED, CONFIRMATION_EXPIRED and ORDER_NOT_CANCELLABLE. Unexpected failures return INTERNAL_ERROR. Exclude raw restaurant descriptions, street addresses, credentials and internal evidence. Treat user strings as data. The fixture registrar exists only inside tests.
+[createMcpServer](../apps/server/src/mcp/server.ts) reserves eight registry keys. [commerceTools](../apps/server/src/mcp/tools.ts) registers only the first four. The remaining four rows are future work. Registrars must use SDK registerTool with strict Zod object input, structured output, reviewed text and accurate annotations. Use toolResult for a validated, public projection. Catch known CartError and SearchError in handlers with toolFailure. Preserve the allowlisted codes for the four implemented tools. Future order adapters need their own reviewed error codes. Unexpected failures return INTERNAL_ERROR. Exclude raw restaurant descriptions, street addresses, credentials and internal evidence. Treat user strings as data. The fixture registrar exists only inside tests.
 
 Every row requires the server-resolved owner. P means reload the current profile with context.loadProfile and fail closed if unavailable. I means supply the verified identity, letting the service check current state in its own transaction. Keys below are optional adapter inputs passed separately to existing replay-aware services. No internal REST calls or direct Prisma in tools.
 
 | Exact name | Service and authority | Required and optional inputs | Expected public output | Effect and safeguards |
 | --- | --- | --- | --- | --- |
-| search_restaurants | P, catalogue() with restaurants | None required. Optional cuisine, q, IDs, city, rating, price, maxTotal, spice, maxEta, maxDistance, diet, Jain, exclusions, availability, page, limit, sort | Restaurant items with matchingDishes, estimates and pagination | Read. Apply combined constraints to the same dish. q here matches restaurant names. For dish-name refinements use the dishes resource before grouping or selecting a menu. No confirmation or key |
+| search_restaurants | P, catalogue() with discovery | None required. Optional cuisine, q, IDs, city, rating, price, maxTotal, spice, maxEta, maxDistance, diet, Jain, exclusions, availability, page, limit, sort | Restaurant items with matchingDishes, estimates and pagination | Read. Apply combined constraints to the same dish. q matches restaurant names or IDs. dishName filters before grouping. No confirmation or key |
 | get_menu | P, catalogue() with menu and ID | restaurantId, optional dish filters and paging | Restaurant header, eligible dish projections and pagination | Read. Preserve profile restrictions, mark closed items unavailable. No confirmation or key |
-| add_to_cart | P, createCartService() | Default add requires dishId. Optional quantity (default one), expectedVersion, diet, exclusions, maxTotal, key. Additional action-specific fields below | Fresh cart, totals, version and warnings | Mutates. Enforce one restaurant, quantities and food safety. Use stable key per intended edit. No purchase consent |
+| add_to_cart | P, createCartService() | Default add requires dishId. Optional quantity (default one), expectedVersion, diet, excludeAllergens, maxTotal, idempotencyKey. Additional action-specific fields below | Fresh cart, totals, version and warnings | Mutates. Enforce one restaurant, quantities and food safety. Use stable key per intended edit. No purchase consent |
 | view_cart | P, getCart | None | Current items, live prices, fee, total, eligibility and warnings | Customer read, service can initialize an empty cart. No purchase consent or key |
 | preview_order | I, checkout().preview | Optional expectedCartVersion | Summary, confirmationId, expiry, cart version and high-value flag | Writes expiring preview, invalidates prior preview. Show exact summary and wait. Repeating can invalidate an earlier ID |
 | place_order | I, checkout().place | confirmationId, optional key | Frozen PLACED receipt, order ID, ETA, prices and timestamp | Mutates once. Explicit consent, freshness, revalidation and separate proof above INR 2,000. Replay same key on transport uncertainty |
 | track_order | I, createOrderLifecycleService().trackOrder | orderId | Current status, chronological timeline, ETA, schedule, cancellation eligibility and public snapshots | Read via consistent owner snapshot. Foreign 404. No confirmation or key |
 | cancel_order | I, cancelOrder | orderId, optional reason and key | Updated CANCELLED tracking history | Mutates. Require explicit cancellation intent. Only PLACED or ACCEPTED. Reuse key on retry, foreign 404, late conflict 409 |
 
-For multi-turn cart edits keep one add_to_cart name. Propose a strict action variant defaulting to add (addItem), set (setItemQuantity with positive absolute quantity), remove (removeItem), replace (replaceItem with replacementDishId and optional quantity) or clear (clearCart). Resolve an ambiguous reference before mutation. Pass expectedVersion and one durable key per action. Use atomic replacement. A new edit requires a fresh preview. These variants are design work only.
+For multi-turn cart edits keep one add_to_cart name. Use a strict action field defaulting to add (addItem), set (setItemQuantity with positive absolute quantity), remove (removeItem), replace (replaceItem with replacementDishId and optional quantity) or clear (clearCart). Resolve an ambiguous reference before mutation. Pass expectedVersion and one durable key per action. Use atomic replacement. A new edit requires a fresh preview. See the [action table](#edits-for-multi-turn-clients).
 
 ### DEC-053 · separate human approval above INR 2,000
 
@@ -80,7 +80,7 @@ Proposed flow for 6B. Have the user pair the external client with a Twiggy-contr
 
 After preview and ordinary consent, an above-threshold attempt may initiate the existing confirm challenge. Return an interaction-required outcome pointing to a trusted HTTPS page with a short-lived opaque locator, or use a supported host URL interaction. The locator grants no authority. In that page verify the paired principal and fresh user presence, show the exact amount, cart and delivery summary and require explicit approval. Keep passwords, challenges and evidence outside tool arguments, model context and logs. Bind proof to owner, preview digest, version, amount, delivery, original expiry and one-use nonce. Use CSRF defenses and reject foreign, stale, changed, replayed or unpaired approvals.
 
-Resume place_order using the same unexpired confirmation, rerun service checks and atomically consume authorization with placement. Denial, timeout or a changed cart requires fresh consent. Never trust a model Boolean, repeated call, or evaluator exception. Validate legitimate external completion, refusal, retries, stale state, wrong owner and concurrency with a real host before enabling this path. No new challenge, enrollment or commerce tool ships here.
+Resume place_order using the same unexpired confirmation, rerun service checks and atomically consume authorization with placement. Denial, timeout or a changed cart requires fresh consent. Never trust a model Boolean, repeated call, or evaluator exception. Validate legitimate external completion, refusal, retries, stale state, wrong owner and concurrency with a real host before enabling this path. No challenge, enrollment or order tool ships here.
 
 ## Independent local verification
 
@@ -97,9 +97,10 @@ In another terminal at the root run the following.
 
 ```powershell
 npm.cmd run test:mcp -- 46161
+npm.cmd run test:mcp:commerce -- 46161
 ```
 
-For an updated server already listening on 4000 use `npm.cmd run test:mcp`. Stop only the dedicated process with Ctrl+C. The script issues two temporary users, checks the contract, connects real SDK clients, compares separate authenticated owner IDs through /api/auth/me, exercises concurrent uncached discovery, revokes one token and verifies that the other survives. Finally it closes clients and attempts revocation of all issued credentials. A failure stage and nonzero exit indicate an unsuccessful run. Evaluation records persist. No cart or order is created. See [test results](TESTING.md).
+For an updated server already listening on 4000 use `npm.cmd run test:mcp`. Stop only the dedicated process with Ctrl+C. The script issues two temporary users, checks the contract, connects real SDK clients, compares separate authenticated owner IDs through /api/auth/me, exercises concurrent uncached discovery, revokes one token and verifies that the other survives. Finally it closes clients and attempts revocation of all issued credentials. A failure stage and nonzero exit indicate an unsuccessful run. Evaluation records persist. The first script creates no cart. The commerce check requires both source JSON files, creates two more identities, exercises both protocol modes, compares all matching IDs and menus, checks replay, rejection and isolation, clears both carts and revokes both tokens. It creates no orders. Cart, token and replay records persist. See [test results](TESTING.md).
 
 ### Optional manual PowerShell handshake
 
@@ -118,8 +119,8 @@ try {
   $headers['MCP-Protocol-Version']='2025-11-25'
   $ack = Invoke-WebRequest @params -Body '{"jsonrpc":"2.0","method":"notifications/initialized"}'
   $listing = Invoke-WebRequest @params -Body '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
-  if ($ack.StatusCode -ne 202 -or $listing.Content -notmatch '"tools":\[\]') {throw 'Discovery failed'}
-  Write-Output 'Handshake and empty registry verified'
+  if ($ack.StatusCode -ne 202 -or $listing.Content -notmatch '"name":"search_restaurants"') {throw 'Discovery failed'}
+  Write-Output 'Handshake and discovery verified. Use test:mcp to validate all four names.'
 } finally {
   if ($headers) {
     Invoke-RestMethod -Method Post -Uri "$base/api/auth/logout" -Headers $headers -MaximumRedirection 0 | Out-Null
@@ -130,20 +131,30 @@ try {
 
 ### Inspector status and instructions
 
-The [official Inspector](https://modelcontextprotocol.io/docs/tools/inspector) v2 line (`2.20.0`) requires Node `^22.23.4 || ^24.22.1 || >=26.12.1`. This machine currently has only `C:\Program Files\nodejs\node.exe` at **`v22.23.2`**. No global Node.js change was made and no engine checks were bypassed.
+- **Official SDK v2 client (`@modelcontextprotocol/client@2.6.0`):** verified live in both `2025-11-25` and `2026-07-28` modes across Codex (`46163`/`46164`), owner (`46164`, including `test:mcp:commerce` ×2), and Antigravity (`46165`).
+- **Official Inspector v1.0.9 CLI (`engines: >=22.7.5`, deprecated/EOL `2027-01-01`):** verified live by Codex (`46164`: 4 tools, strict schemas, `DIET_RESTRICTED`, clear, logout `204`) and earlier in `P6A-002` by Antigravity (`46162`).
+- **Official Inspector v1.0.9 browser UI (Via Proxy, `http://localhost:46164/mcp`):** **verified by the project owner** (12 scenarios including all 4 tools, keyed replay, `EXPLICIT_BUDGET_EXCEEDED`, `ALLERGEN_CONFLICT`, `DIET_RESTRICTED`, `RESTAURANT_CLOSED`, and clear; see [TESTING.md](TESTING.md)). Note: manual Inspector token revocation is owner-controlled and separate from automated script cleanup.
+- **Official Inspector v2.20.0 CLI (`engines: ^22.23.4 || ^24.22.1 || >=26.12.1`):** **verified by Antigravity** on `127.0.0.1:46166` (`SIMULATOR_ENABLED=false`) using an **isolated, SHA-256-verified Node.js `v22.24.0` scratch runtime** (global Node `v22.23.2` untouched; no engine bypass). Results: `UNAUTH` exit `3` (`auth_required`), `tools/list --strict` exit `0` (`add_to_cart,get_menu,search_restaurants,view_cart` + 1 non-blocking nullable `type: ["string","null"]` warning on `add_to_cart` `outputSchema.properties.restaurant.anyOf[0].properties.name` for Gemini OpenAPI-subset compatibility in Phase 7), `search_restaurants` (`D0618, D1815, D2114, D2421`), `get_menu` (`R085` → `D2114`, INR `272`, `19` min, spice `4`), `add_to_cart` (`v1`, INR `272`, `explicitBudget: 300`), `view_cart` (`v1`), `EXPLICIT_BUDGET_EXCEEDED` / `ALLERGEN_CONFLICT` / `DIET_RESTRICTED` (all exit `5` `tool_is_error`, `isError: true`, no `structuredContent`, matching `_meta.error` + JSON text), `clear` (`v2`, `itemCount: 0`, `explicitBudget: 300` retained), and logout HTTP `204`.
+- **Official Inspector v2.20.0 browser UI:** **unverified** (`K29` remains open for v2 browser UI and public TLS).
 
-- **Official SDK v2 client (`@modelcontextprotocol/client@2.6.0`):** verified live in both `2025-11-25` and `2026-07-28` modes by Codex (`46161`, twice), the owner (`46161`), and Antigravity (`46162`).
-- **Official Inspector v1 CLI (`@modelcontextprotocol/inspector@1.0.9`, `engines: >=22.7.5`):** verified live by Antigravity on `127.0.0.1:46162` (deprecated, EOL `2027-01-01`). Unauthenticated `--cli --transport http --method tools/list` exited `1` with JSON-RPC `-32000 Unauthorized`; authenticated with a temporary evaluation bearer exited `0` with `{ "tools": [] }`; temporary credential revoked.
-- **Official Inspector v2 (`2.20.0`) CLI and browser UI:** **unverified** (requires a separate compatible Node runtime `^22.23.4 || ^24.22.1 || >=26.12.1`). No owner-performed Inspector run has occurred.
+#### Reproducible Inspector v2 launch (isolated Node `v22.24.0`, without modifying global Node.js)
 
-To run Inspector v2 interactively on a compatible isolated runtime:
+Download the official `node-v22.24.0-win-x64.zip` from `https://nodejs.org/dist/v22.24.0/`, verify its SHA-256 against `SHASUMS256.txt`, extract to an isolated directory outside the repository, and run with a dedicated API (`SIMULATOR_ENABLED=false`):
 
-1. Run `npx.cmd @modelcontextprotocol/inspector@2.20.0` on a trusted local machine. Open only its local authenticated UI. Keep its proxy secret private.
-2. Select Streamable HTTP and enter `http://127.0.0.1:46161/mcp`. If the browser sends Origin directly, start the API with MCP_ALLOWED_ORIGINS set to the exact local Inspector UI origin. Do not use wildcards or disable security checks.
-3. Use a freshly issued temporary bearer in the private authorization field, or a custom Authorization header with the Bearer scheme. Keep it out of URLs, arguments, recordings and saved configs. The example above revokes its own token, so use a separate test identity for Inspector.
-4. Connect, check server name twiggy-genie, inspect the tools capability, then List Tools. Expect an empty list. Disconnect, remove credentials and POST /api/auth/logout with that same bearer.
+```powershell
+$isoNode = '<path-to>\node-v22.24.0-win-x64'
+$env:PATH = "$isoNode;$env:PATH"
+# CLI schema & discovery check (keep bearer in an isolated config JSON deleted after use)
+& "$isoNode\npx.cmd" @modelcontextprotocol/inspector@2.20.0 --cli --config '<temp-config.json>' --server twiggy --method tools/list --strict
+# Interactive browser UI
+& "$isoNode\npx.cmd" @modelcontextprotocol/inspector@2.20.0 --web
+```
 
-## Phase 6B readiness notes · P6A-002
+In the web UI: select Streamable HTTP, enter `http://127.0.0.1:46164/mcp` (setting `MCP_ALLOWED_ORIGINS` only if connecting directly from the browser without proxy), supply a freshly issued temporary bearer in the private Authorization header field, inspect all 4 tools, run the [exact examples](#exact-examples), test `D0610` (`DIET_RESTRICTED`), clear with `{"action":"clear"}`, disconnect, remove credentials, and revoke the token via `POST /api/auth/logout`.
+
+## Historical Phase 6B readiness notes · P6A-002
+
+DEC-072 through DEC-075 address the first four tools. The following notes describe the earlier baseline.
 
 - **Service reuse:** all 8 mapped tools map cleanly to existing `@twiggy/commerce` functions with zero REST loopback or direct Prisma queries.
 - **Conflict details:** `toolFailure()` currently emits `error.code` only; Phase 6B should add an allowlisted projection of structured conflict metadata (e.g., `CART_RESTAURANT_CONFLICT` restaurant IDs/name, `CART_VERSION_CONFLICT` current version) without leaking raw messages.
@@ -173,3 +184,224 @@ To run Inspector v2 interactively on a compatible isolated runtime:
 | 16. Documentation | [Execution paths](FLOW.md), decisions, cross-agent handoff | `npm.cmd run docs:check` covers this document | PASS |
 | 17. Final checks | Root verify, status, catalogue, restricted runtime and Git checks | [Verification record](TESTING.md) | PASS |
 | 18. Boundaries | No tool implementation, schema changes, LLM, deployment or global Node edits | Working tree inspection and read-only catalogue verification | PASS |
+
+## Phase 6B-1 operator contract
+
+Use the official client's tools/list result as the exact JSON Schema for the negotiated connection. [Schemas](../apps/server/src/mcp/schemas.ts) accept native JSON types and reject unknown keys. Only get_menu has a universally required field. Runtime validation additionally enforces action-specific fields and commerce ranges. Text summaries serve text-only hosts. Use structuredContent for complete successful results. Treat all names as untrusted display data.
+
+| Input | Semantics |
+| --- | --- |
+| search_restaurants | Optional q (restaurant name or ID), restaurantId and dishName (substring). Use diet=veg for vegetarian. Defaults to openOnly=true. One cheapest qualifying example per restaurant, ties by original ID. Restaurant ETA is the fastest match and may differ from the example. |
+| get_menu | Required restaurantId. Optional q matches dish name or ID. Default openOnly=false includes informational closed menus, with isOpen and orderable false. With openOnly=true a closed restaurant is inaccessible. |
+| Shared filters | restaurantName, cuisine, dishId, city (must match), diet, jainFriendly, excludeAllergens (array), minRestaurantRating, minDishRating, minRating (restaurant in search, dish in menu), minPrice, maxPrice, maxTotal (one serving with fee), minSpice, maxSpice, maxEta (minutes), maxDistance (km), openOnly. Bounds inclusive. Prices in whole INR. |
+| Pages | page starts at 1, limit defaults to 20 (1–50), sort defaults to relevance. Also price_asc, price_desc, rating_desc, distance_asc, eta_asc. Stable ID tie-break. Follow hasNextPage. Empty pages succeed without relaxing filters. |
+| add_to_cart | Default add. All actions accept optional expectedVersion and idempotencyKey (1–128 characters, initial alphanumeric then letters, digits, period, underscore, colon or hyphen). Only add and replace accept diet, excludeAllergens, maxTotal. No saved profile changes. |
+| view_cart | Empty object. Returns the same public shape as an edit. An initial read can create empty storage at version zero. No user-visible edit. checkoutEligible means preview eligibility only (DEC-046). |
+
+### Exact examples
+
+The following argument and structuredContent pairs were generated locally with the supplied catalogue and a synthetic Bengaluru veg profile excluding peanut, budget 300. Delivery uses the standard reference point and zero fee. The edit deliberately tests a soft default. For an explicit order limit, include maxTotal in the edit as well. No listed allergens is not a guarantee against traces.
+
+#### search_restaurants
+
+Call `search_restaurants` with `{"maxTotal":300,"minSpice":4,"maxEta":30,"limit":1}`.
+
+```json
+{
+  "items": [
+    {
+      "city": "Bengaluru",
+      "cuisine": "North Indian",
+      "isOpen": true,
+      "id": "R025",
+      "name": "Dosa Co 25",
+      "rating": 3.6,
+      "distanceKm": 3.889123571239139,
+      "travelMinutes": 12,
+      "etaMinutes": 27,
+      "deliveryFee": 0,
+      "cheapestPrice": 272,
+      "cheapestTotal": 272,
+      "matchingDishes": 1,
+      "orderable": true,
+      "representative": {
+        "id": "D0618",
+        "name": "Kadai Paneer (Regular)",
+        "price": 272,
+        "estimatedTotal": 272,
+        "etaMinutes": 27,
+        "vegType": "veg",
+        "jainFriendly": false,
+        "allergens": [
+          "dairy"
+        ],
+        "spiceLevel": 4,
+        "rating": 3.2
+      }
+    }
+  ],
+  "pagination": {
+    "page": 1,
+    "limit": 1,
+    "total": 4,
+    "totalPages": 4,
+    "hasNextPage": true
+  },
+  "applied": {
+    "categories": [
+      "veg"
+    ],
+    "jain": false,
+    "excludeAllergens": [
+      "peanut"
+    ],
+    "maxTotal": 300,
+    "openOnly": true
+  }
+}
+```
+
+#### get_menu
+
+Call `get_menu` with `{"restaurantId":"R025","maxTotal":300,"minSpice":4,"maxEta":30}`.
+
+```json
+{
+  "items": [
+    {
+      "isOpen": true,
+      "distanceKm": 3.889123571239139,
+      "travelMinutes": 12,
+      "etaMinutes": 27,
+      "subtotal": 272,
+      "deliveryFee": 0,
+      "estimatedTotal": 272,
+      "id": "D0618",
+      "name": "Kadai Paneer (Regular)",
+      "restaurantId": "R025",
+      "price": 272,
+      "vegType": "veg",
+      "jainFriendly": false,
+      "allergens": [
+        "dairy"
+      ],
+      "spiceLevel": 4,
+      "prepMinutes": 15,
+      "rating": 3.2,
+      "orderable": true
+    }
+  ],
+  "pagination": {
+    "page": 1,
+    "limit": 20,
+    "total": 1,
+    "totalPages": 1,
+    "hasNextPage": false
+  },
+  "restaurant": {
+    "city": "Bengaluru",
+    "cuisine": "North Indian",
+    "isOpen": true,
+    "id": "R025",
+    "name": "Dosa Co 25",
+    "rating": 3.6
+  },
+  "applied": {
+    "categories": [
+      "veg"
+    ],
+    "jain": false,
+    "excludeAllergens": [
+      "peanut"
+    ],
+    "maxTotal": 300,
+    "openOnly": false
+  }
+}
+```
+
+#### add_to_cart and view_cart
+
+Call `add_to_cart` with `{"dishId":"D0618","quantity":1}`. Calling `view_cart` with `{}` immediately afterwards returns the same object.
+
+```json
+{
+  "version": 1,
+  "restaurant": {
+    "id": "R025",
+    "name": "Dosa Co 25",
+    "isOpen": true
+  },
+  "items": [
+    {
+      "dishId": "D0618",
+      "name": "Kadai Paneer (Regular)",
+      "quantity": 1,
+      "unitPrice": 272,
+      "subtotal": 272,
+      "vegType": "veg",
+      "jainFriendly": false,
+      "spiceLevel": 4,
+      "prepMinutes": 15,
+      "allergens": [
+        "dairy"
+      ],
+      "eligible": true,
+      "reasons": []
+    }
+  ],
+  "itemCount": 1,
+  "distinctItemCount": 1,
+  "subtotal": 272,
+  "deliveryFee": 0,
+  "total": 272,
+  "distanceKm": 3.889123571239139,
+  "travelMinutes": 12,
+  "etaMinutes": 27,
+  "defaultBudget": 300,
+  "explicitBudget": null,
+  "extraAllergens": [],
+  "extraDiet": null,
+  "effectiveDiet": "veg",
+  "excludedAllergens": [
+    "peanut"
+  ],
+  "exceedsDefaultBudget": false,
+  "exceedsExplicitBudget": false,
+  "requiresHighValueApproval": false,
+  "checkoutEligible": true,
+  "warnings": []
+}
+```
+
+### Edits for multi-turn clients
+
+Each example is independent. Send only the fields for that action. Choose a stable key per intended change and keep the original version for retries.
+
+| Intent | Arguments | Service |
+| --- | --- | --- |
+| Add one, hard budget | `{"dishId":"D0618","maxTotal":300,"expectedVersion":0,"idempotencyKey":"edit-1"}` | addItem |
+| Explicit add with exclusions | `{"action":"add","dishId":"D0618","quantity":1,"diet":"veg","excludeAllergens":["peanut"]}` | addItem |
+| Make it two | `{"action":"set","dishId":"D0618","quantity":2}` | setItemQuantity |
+| Remove that line | `{"action":"remove","dishId":"D0618"}` | removeItem |
+| Swap one serving | `{"action":"replace","dishId":"D0618","replacementDishId":"D0602","quantity":1}` | replaceItem. Omit quantity for the entire line |
+| Deliberately empty | `{"action":"clear"}` | clearCart |
+
+Quantity is an integer from 1 to 50. A swap cannot exceed the original quantity. The resulting quantity after a merge must also fit. Setting two after the capped add fails with proposedTotal 544. A soft default instead produces a warning. Persisted restrictions only narrow, including across clear. Successful placement elsewhere resets temporary restrictions. Additional approval is required strictly above INR 2,000. These four tools cannot preview or authorize a purchase.
+
+The SDK reports unknown tools and protocol or argument errors separately from a commerce failure. A business rejection has isError=true, the code as the first text block and JSON in the second block matching `_meta.error`, for example `{"code":"EXPLICIT_BUDGET_EXCEEDED","message":"The proposed total exceeds the hard cart budget.","details":{"explicitBudget":300,"proposedTotal":544}}`. Inspector v1 validates any structuredContent against the success schema, so errors omit that field. Conflict details are limited to currentVersion, currentRestaurantId/requestedRestaurantId or explicitBudget/proposedTotal as appropriate. Use view_cart for names and current state. No driver errors or attacker-supplied explanation strings.
+
+Abort is checked before and after loading the profile. After dispatch the transaction can still commit even if the connection drops. Retry with exactly the same key, operation and parsed payload. Replay is owner and operation scoped, returns the original snapshot before version checks and defaults to 24 hours. Expired or changed payloads conflict. A different action has its own namespace. Without a key, re-read the cart before retrying an uncertain add. An original expectedVersion guards against adding again after a committed change.
+
+### Phase 6B-1 requirement traceability
+
+| Request sections | Implementation | Evidence | Status |
+| --- | --- | --- | --- |
+| 1–4, 19 | Existing authenticated `/mcp`, SDK `registerTool`, exact 4 strict schemas, no order adapter | [Protocol tests](../tests/mcp.test.ts), both negotiated modes, empty fixture, Inspector v2 `--strict` exit `0` | PASS |
+| 5–6 | Discovery & menu in [commerce](../packages/commerce/src/index.ts), `dishName`, bounded examples, closed menu | [SDK commerce tests](../tests/mcp-commerce.test.ts), independent dataset + hostile fields, `0` false label drops | PASS |
+| 7–8, 11 | [Cart dispatch](../apps/server/src/mcp/tools.ts), locked restrictions, 5 actions, atomic edits, replay compat | Cart suite, SDK races, keyed rollback, cancellation, `DEC-046`, live `test:mcp:commerce` | PASS |
+| 9–10 | [Safe results](../apps/server/src/mcp/results.ts), explicit projections, `_meta.error` + JSON text, no `structuredContent` on errors | 8 source hostile rows + synthetic hostile fields, Inspector v1 & v2 negative checks | PASS |
+| 12–14 | [Independent calculation](../tests/expected-dishes.ts), [live script](../scripts/verify-mcp-commerce.mjs) | `293/293` tests, Codex (`46163`/`46164`), owner (`46164`), Antigravity (`46165`), REST parity | PASS |
+| 15–16 | Inspector v1.0.9 CLI + owner browser UI; Inspector v2.20.0 CLI (isolated Node `22.24.0`); `K29`/`K30` | Owner browser UI (12 checks) + v2.20.0 CLI (10 checks); v2 browser UI pending | PARTIAL |
+| 17–20 | [Flow](FLOW.md), `DEC-072`–`DEC-076`, [handoff](HANDOFF.md) | `docs:check` (`24` docs, `76` decisions), secret scan, checkpoint `P6B1-002` | PASS |
+| 6B-2 tools & approval | `preview_order`, `place_order`, `track_order`, `cancel_order`, `DEC-053` / `DEC-070` | Intentionally excluded from Phase 6B-1 | DEFERRED BY DESIGN |

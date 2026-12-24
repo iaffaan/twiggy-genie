@@ -407,3 +407,134 @@ No owner-performed MCP Inspector verification is claimed.
 - **Live official SDK v2 check (`npm.cmd run test:mcp -- 46162`, dedicated compiled API with `SIMULATOR_ENABLED=false`):** PASS (`No outstanding issued tokens`; server stopped cleanly). Samples (ms): `issue: [1615, 1525]`, `firstLegacyConnect: [2473]`, `firstList: [2923]`, `warmLegacyConnect: [3056, 3055]`, `warmList: [1397, 1344]`, `modernConnect: [1169]`, `modernList: [1168]`, `authenticatedMe: [1309, 1096, 1522]`, `concurrentModern: [1175, 1106]`, `concurrentLegacy: [1177, 1166]`, `dbHealth: [178, 252]`, `survivingList: [1178]`.
 - **Official Inspector v1 CLI (`@modelcontextprotocol/inspector@1.0.9`, `engines: >=22.7.5`, compatible with local Node `22.23.2`; deprecated/EOL `2027-01-01`):** tested on `127.0.0.1:46162` (`SIMULATOR_ENABLED=false`). Unauthenticated `--cli --transport http --method tools/list` exited `1` with JSON-RPC `-32000 Unauthorized`. Authenticated with a temporary evaluation bearer exited `0` with `{ "tools": [] }`. Temporary bearer revoked; server stopped. Official Inspector v2 (`2.20.0`, `engines: ^22.23.4 || ^24.22.1 || >=26.12.1`) CLI and browser UI remain unverified on this machine (no global Node change made; no engine bypass).
 - **Measured latency root cause (`DEC-071`):** `apps/server/src/auth/store.ts` `store.evaluation(hash)` performs **6 sequential PostgreSQL round trips** (`BEGIN`, `set_config(twiggy.digest)`, `SELECT evaluation_tokens`, `set_config(twiggy.owner)`, `SELECT users`, `COMMIT`) per authenticated request. At `~179–252 ms` Frankfurt session-pooler RTT (`/health/db`), `6 × ~180–200 ms ≈ 1.1–1.2 s`, matching `authenticatedMe`, `warmList`, and `modernConnect` (`1` POST), while `warmLegacyConnect` (`2` POSTs: `initialize` + `notifications/initialized`) takes `~2.2–3.1 s`. No auth/profile caching added.
+
+## P6B1-001 · 2026-12-24 · OpenAI Codex
+
+Recovered a clean d227a2339d27856cc6c588dc3a0e31a36d91d6b9 parent. npm.cmd run test passed 274/274 before edits. Afterward, standalone npm.cmd run typecheck, lint, test (11 files, 293/293, no skips), build and docs:check passed. format:check flagged tools.ts after the SDK signal correction. Ran Prettier on that file and format:check passed. The first migration status call failed in the network sandbox. With network access, npm.cmd run db:migrate:status, db:verify (all 120 restaurants, 3,000 dishes, six cities and all fields matched) and test:runtime (restricted role, owner isolation, immutability, duplicate prevention and pooled cleanup) passed. No schema or seed command ran.
+
+### Test scope and corrections
+
+- Preserved the 274 existing cases, updating production discovery assertions. Added one isolated empty registry and 18 official-client commerce or error cases. Discovery examines actual strict input/output objects, annotations and descriptions in both modern and legacy modes. The SDK signal is ctx.mcpReq.signal. The disconnect case holds profile loading while the caller leaves, then checks no line was added. Early fixture wiring passed the gate as the wrong parameter and timed out. Fixed the fixture and ES2022 compatibility. Modern SDK metadata includes serverInfo, so the strict error comparison covers the application error object only.
+- Tests use real commerce code with an injected reader and the existing serial transaction fixture per owner. Cases cover all diets, aliases, unknown restrictions, same-dish filters, pagination, ETA and budget edges, duplicates, spice zero, city and closed-menu rules, empty success, hostile fields, forged requests, all edits, atomic rollback, narrowing after clear, stale profiles, idempotency, races, errors and INR 2,000/2,001. The stored fixture gate skips the dataset case only if both source files are missing. Both were present here. Hosted tests separately exercise Prisma, RLS and real locks.
+- The eight description records R007, R023, R041, R058, R077, R096, R111 and R118 were queried through both SDK tools using local original data. Additional synthetic prose in names, cuisine, hours and metadata was excluded. No ID-based blocking. The matching example is an eligible original dish. No model or end-to-end M6 score.
+- Independent spherical law of cosines from Bengaluru (12.968013, 77.587095), 20 km/h, fee zero, veg with peanut exclusion, maxTotal 300, minSpice 4, maxEta 30. Search and individual menus agreed exactly with the source computation, all open, vegetarian and no listed peanut.
+
+| Dish | Total INR | ETA minutes |
+| --- | ---: | ---: |
+| D0618 | 272 | 27 |
+| D1815 | 272 | 27 |
+| D2114 | 272 | 19 |
+| D2421 | 286 | 24 |
+
+### Live services and Inspector
+
+Dedicated compiled Express startServer on 127.0.0.1, simulation disabled. Both 46163 and the corrected build on 46164 were stopped. On 46163, PowerShell scripts/verify-commerce.ps1 and scripts/verify-cart.ps1 both passed. The seven catalogue profiles matched 291, 82, 301, 424, 191, 475 and 475 eligible dishes. A–K covered rejection, profile changes, concurrent additions and a 200/409 restaurant race. Authenticated SDK test:mcp and test:mcp:commerce both passed on each port. The final run verified exact names, legacy and modern clients, 272 → 544 INR with soft warning, partial replacement, conflict IDs, diet and peanut rejections, hard budget rollback on a second owner, replay and changed-payload rejection, independent carts, clearing and rejected revoked credentials. Each SDK script reported no outstanding issued tokens.
+
+The locally cached @modelcontextprotocol/inspector 1.0.9 CLI entry cli/build/index.js ran under Node 22.23.2. The harness passed headers privately through a child stdin pipe to the CLI parser in memory. No bearer appeared in shell arguments, files or printed results. Unauthenticated discovery was denied. The first run reached view_cart but failed on the negative edit. The bundled v1 client validates any structuredContent against the successful output shape even when isError is true. DEC-074 removed structuredContent on failures. On 46164 the CLI independently verified the four descriptions and strict input/output schemas (24/3, 23/4, 9/22, 0/22 top-level properties in tool order), search by D0618, R025 menu, add D0618, view INR 272, DIET_RESTRICTED for D0610 with safe matching metadata and JSON text, clear, then logout HTTP 204. CLI exit 0 on the business rejection means the tool response was successfully read. Both Inspector tokens were revoked. No browser or v2 Inspector claim. See [browser instructions](MCP.md#inspector-status-and-instructions).
+
+Persistent synthetic records from these checks comprise 23 evaluation identities and related profile, address, hashed token, cart and keyed replay data as applicable (8 SDK, 2 Inspector, 7 REST catalogue, 6 REST cart). Both successful commerce runs cleared their carts. The first Inspector cart and some REST fixtures can remain populated. The catalogue script confirmed revocation of seven credentials. The existing cart script attempts all six logouts in finally but suppresses individual cleanup errors. A separate read-only aggregate count of evaluation tokens created on 2026-12-24 from 20:58 to 21:16 IST confirmed 23 issued and 23 revoked, including the REST checks. No orders, simulator advancement, real registered carts, global Node changes, installs, resets, public deployments or migrations.
+
+### K30 performance baseline
+
+Wall time in ms, final 46164 official-client run. These are first calls after connection and discovery and subsequent warm calls on the first client. The database pool was already active, so these are not process-cold measurements. Other live and local build activity could overlap. Samples are too small to estimate tail latency.
+
+| Operation | First ms (n=1) | Subsequent n | Subsequent min–max ms |
+| --- | ---: | ---: | ---: |
+| search_restaurants | 3274 | 2 | 3258–3424 |
+| get_menu | 3142 | 3 | 3264–3577 |
+| add_to_cart (add, then set, replace, clear) | 6302 | 3 | 4689–5763 |
+| view_cart | 4881 | 3 | 4450–5125 |
+
+Separate keyed replay 4354 ms (n=1), rejected edits 4724–5399 (n=4). Warm tools/list 1130–1212 (n=2), authenticated me 1109–1244 (n=3), dbHealth 198–210 (n=2). DEC-071 still applies. Each credential resolution uses six sequential round trips. The cart path reads the profile before dispatch and again under locks. The locked reload is authoritative. A future identity-only service entry could avoid the preliminary read after review. Initial cart creation also re-acquires lock 2 and rechecks absence inside an already locked transaction. Measure before changing it. Preserve lock order, immediate revocation, restricted roles and RLS. No cache or regional change.
+
+### Final checks
+
+npm.cmd run verify passed (docs, typecheck, lint, formatting, tests and production builds). Final docs:check covered 24 documents and 75 decisions. python scripts/analyze_dataset.py reproduced DATASET_ANALYSIS.md with identical SHA-256. git diff --check passed and git diff --cached was empty. The 33 modified and new files were scanned for configured credential values and password components, token/connection/key patterns, private artifacts and encoding errors without matches. The scan covers these patterns and can miss other secrets.
+
+### Manual PowerShell verification
+
+Use the root with existing dependencies, local dataset and configured database. The npm commands that access the hosted database require network access. These live checks create persistent synthetic records each time. Use a free port.
+
+```powershell
+npm.cmd run typecheck
+npm.cmd run lint
+npm.cmd run format:check
+npm.cmd run test
+npm.cmd run build
+npm.cmd run docs:check
+npm.cmd run verify
+npm.cmd run db:migrate:status
+npm.cmd run db:verify
+npm.cmd run test:runtime
+$env:PORT='46164'
+$env:SIMULATOR_ENABLED='false'
+npm.cmd run start -w @twiggy/server
+```
+
+In a second PowerShell at the root run the following. Stop the dedicated server in the first terminal with Ctrl+C afterward.
+
+```powershell
+npm.cmd run test:mcp -- 46164
+npm.cmd run test:mcp:commerce -- 46164
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/verify-commerce.ps1 -Port 46164
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/verify-cart.ps1 -Port 46164
+```
+
+## P6B1-002 independent audit and checkpoint · 2026-12-24 · Google Antigravity
+
+### Owner-performed manual verification (recorded separately)
+
+The project owner independently completed the following checks on `http://localhost:46164/mcp` (do not conflate with Codex or Antigravity runs; verbal confirmations recorded as such without invented logs or screenshots):
+
+- `npm.cmd run test:mcp -- 46164` — `PASS two identities, 2025 initialization, 2026 discovery, four tools, concurrent access and independent revocation.`, `No outstanding issued tokens`.
+- `npm.cmd run test:mcp:commerce -- 46164` (run **twice**) — both passed commerce and revocation, both reported `No outstanding issued tokens`. Combined average timings across the owner's two runs:
+
+| Tool | Owner combined average (s) |
+| --- | ---: |
+| `search_restaurants` | `3.236` |
+| `get_menu` | `3.177` |
+| `add_to_cart` | `5.461` |
+| `view_cart` | `4.931` |
+| Sequential sum | `16.805` |
+
+- **Owner-performed MCP Inspector v1.0.9 browser verification** (Streamable HTTP, Via Proxy, `http://localhost:46164/mcp`, manually generated evaluation bearer — **separate** from automatically revoked script tokens; owner must revoke `$user.token` manually):
+  1. `search_restaurants` returned exactly the four expected qualifying restaurants.
+  2. `get_menu` for `R085` returned `D2114`, INR `272`, `19` min, spice level `4`.
+  3. `add_to_cart` added `D2114` (`quantity: 1`, `maxTotal: 300`, `idempotencyKey: "manual-add-001"`).
+  4. Cart returned version `1`, INR `272`, eligible for preview only.
+  5. Repeating the same keyed request preserved quantity `1`, INR `272`, version `1`.
+  6. `view_cart` confirmed persistent cart state.
+  7. Setting quantity to `2` without resupplying `maxTotal` returned `EXPLICIT_BUDGET_EXCEEDED` with details `{"explicitBudget":300,"proposedTotal":544}`.
+  8. Failed mutation preserved the existing cart.
+  9. Clearing the cart succeeded.
+  10. Adding `D0010` returned `ALLERGEN_CONFLICT`.
+  11. Adding `D0002` returned `DIET_RESTRICTED`.
+  12. Adding `D0305` returned `RESTAURANT_CLOSED`.
+
+### Antigravity independent automated, DB & live verification (`P6B1-002`)
+
+- **Code, hygiene & catalogueLabel audit:** Inspected all `26` modified and `7` untracked files; zero `TODO`/`FIXME`/`HACK`/`XXX`/placeholder markers, zero `.skip`/`.only` tests, zero stray `console.log` calls, zero whitespace issues (`git diff --check`). Verified `catalogueLabel` drops `0` of `120` restaurants, `0` cuisines, and `0` of `3,000` dishes on the real dataset. Verified `effectiveDiet`/`excludedAllergens` remain optional for legacy durable replay compatibility.
+- **`npm.cmd run verify`:** PASS (`24 documents, 75 decisions checked` before P6B1-002 doc edits, strict `typecheck` across 5 workspaces, `eslint . --max-warnings 0`, Prettier `format:check`, **11 test files / 293 tests passed**, full builds including Next.js `16.5.3` Turbopack).
+- **`npm.cmd run db:migrate:status`, `db:verify`, `test:runtime`:** PASS (zero migrations/seeds added; all `120` restaurants, `3,000` dishes, `6` cities, `25`/menu unchanged; RLS, immutability, duplicates, pooled reuse intact).
+- **Live SDK & REST regressions (`127.0.0.1:46165`, `SIMULATOR_ENABLED=false`, stopped cleanly):**
+  - `npm.cmd run test:mcp -- 46165`: PASS (`No outstanding issued tokens`). Ms: `issue [1717, 1623]`, `firstLegacyConnect [2671]`, `firstList [2773]`, `warmLegacyConnect [2458, 2371]`, `warmList [1208, 1227]`, `modernConnect [1168]`, `modernList [1220]`, `authenticatedMe [1151, 1192, 1158]`, `concurrentLegacy [1109, 1148]`, `concurrentModern [1123, 1125]`, `dbHealth [204, 210]`, `survivingList [1108]`.
+  - `npm.cmd run test:mcp:commerce -- 46165`: PASS (`No outstanding issued tokens`). Ms: `issue [1657, 2361]`, `modernConnect [1299]`, `list [1220]`, `search_restaurants [3554, 3517, 3555]`, `get_menu [3795, 4061, 4212, 4603]`, `add_to_cart [7254, 6065, 7248, 5939]`, `view_cart [5374, 5386, 5966, 5191]`, `replay [4862]`, `rejectedEdit [5378, 6103, 5151, 6241]`, `legacyConnect [2977]`, `legacyList [3035]`, `secondUser [5994, 6940, 6093, 5537, 5541, 5598]`.
+  - `scripts/verify-commerce.ps1 -Port 46165`: PASS (`7` profiles across `6` cities, `7` tokens revoked).
+  - `scripts/verify-cart.ps1 -Port 46165`: PASS (Scenarios `A–K`, concurrent adds `qty=3 v3`, restaurant race `200,409`).
+- **Inspector v2.20.0 CLI (`127.0.0.1:46166`, `SIMULATOR_ENABLED=false`, isolated SHA-256-verified Node `v22.24.0`, global Node `v22.23.2` untouched):**
+  - `UNAUTH` (`--method tools/list`): exit `3` (`auth_required`).
+  - `TOOLS_LIST_STRICT` (`--method tools/list --strict`): exit `0`, discovered `add_to_cart,get_menu,search_restaurants,view_cart`. Non-blocking portability **warning** on `add_to_cart` `outputSchema.properties.restaurant.anyOf[0].properties.name` (`type: ["string","null"]` — relevant to Gemini OpenAPI-subset conversion in Phase 7).
+  - `search_restaurants`: exit `0` (`D0618, D1815, D2114, D2421`).
+  - `get_menu` (`R085`): exit `0` (`D2114`, INR `272`, `19` min, spice `4`).
+  - `add_to_cart` (`D2114`, `maxTotal: 300`, `idempotencyKey: "v2-add-001"`): exit `0` (`v1`, INR `272`, `explicitBudget: 300`).
+  - `view_cart`: exit `0` (`v1`, INR `272`).
+  - Business errors (`EXPLICIT_BUDGET_EXCEEDED`, `ALLERGEN_CONFLICT`, `DIET_RESTRICTED`): all exit `5` (`tool_is_error`), `isError: true`, no `structuredContent`, matching `_meta.error` + JSON text (`EXPLICIT_BUDGET_EXCEEDED` details `{"explicitBudget":300,"proposedTotal":544}`).
+  - `clear`: exit `0` (`v2`, `itemCount: 0`, `explicitBudget: 300` preserved).
+  - Temporary token revoked (`HTTP 204`); dedicated server stopped; temporary config file deleted.
+  - Inspector v2.20.0 **browser UI** remains unverified (`K29`).
+- **Phase 6D latency breakdown confirmed in code (`K30`, `DEC-076`):** `store.evaluation` (`6` sequential RTTs) + `context.loadProfile()` in `apps/server/src/mcp/tools.ts` (`4` redundant RTTs before cart ops because `cart.service` reloads `current()` under locks `1`/`2`) + `getOrCreateCart` in `packages/commerce/src/cart/repository.ts` (re-acquires advisory lock `2` and rechecks `cart.findUnique` inside an already locked transaction — `2` extra RTTs on empty-cart creation). No unsafe caching or lock changes introduced.
+git diff --check
+git status --short -uall
+git diff
+git diff --cached
+```

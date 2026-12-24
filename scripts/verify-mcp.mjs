@@ -6,7 +6,7 @@ import { URL } from "node:url";
 import { randomBytes } from "node:crypto";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 
-const port = Number(process.argv[2] ?? 4000);
+const port = Number((process.argv[2] === "--commerce" ? process.argv[3] : process.argv[2]) ?? 4000);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid local port");
 const base = "http://127.0.0.1:" + port;
 const endpoint = new URL("/mcp", base);
@@ -86,54 +86,81 @@ async function list(client, label) {
   const { tools } = await timed(label, () =>
     client.listTools({}, { cacheMode: "bypass", timeout: 45000 }),
   );
-  check(tools.length === 0);
+  check(
+    tools
+      .map((t) => t.name)
+      .sort()
+      .join() === "add_to_cart,get_menu,search_restaurants,view_cart",
+  );
+  check(
+    tools.every(
+      (t) => t.description && t.inputSchema.type === "object" && t.outputSchema?.type === "object",
+    ),
+  );
 }
 try {
   check((await api("/health")).service === "twiggy-api");
-  stage = "unauthorized requests";
-  await denied();
-  await denied("tg_eval_" + randomBytes(32).toString("base64url"));
-  stage = "temporary evaluation identities";
-  const a = await issue(),
-    b = await issue();
-  check(a !== b);
-  stage = "first legacy connection";
-  const first = await connect(a, "legacy", "firstLegacyConnect");
-  await list(first, "firstList");
-  stage = "warm legacy connections and discovery";
-  for (let i = 0; i < 2; i++) {
-    const extra = await connect(a, "legacy", "warmLegacyConnect");
-    await list(extra, "warmList");
+  if (process.argv[2] === "--commerce") {
+    const { verifyCommerce } = await import("./verify-mcp-commerce.mjs");
+    await verifyCommerce({
+      issue,
+      revoke,
+      denied,
+      connect,
+      list,
+      timed,
+      check,
+      stage: (name) => {
+        stage = name;
+      },
+    });
+    console.log("PASS commerce and revocation. Milliseconds", samples);
+  } else {
+    stage = "unauthorized requests";
+    await denied();
+    await denied("tg_eval_" + randomBytes(32).toString("base64url"));
+    stage = "temporary evaluation identities";
+    const a = await issue(),
+      b = await issue();
+    check(a !== b);
+    stage = "first legacy connection";
+    const first = await connect(a, "legacy", "firstLegacyConnect");
+    await list(first, "firstList");
+    stage = "warm legacy connections and discovery";
+    for (let i = 0; i < 2; i++) {
+      const extra = await connect(a, "legacy", "warmLegacyConnect");
+      await list(extra, "warmList");
+    }
+    stage = "modern discovery";
+    const second = await connect(b, "auto", "modernConnect");
+    await list(second, "modernList");
+    stage = "independent owners";
+    const me = (token) => timed("authenticatedMe", () => api("/api/auth/me", token));
+    const left = await me(a),
+      right = await me(b);
+    check(
+      left.kind === "evaluation" &&
+        right.kind === "evaluation" &&
+        left.id &&
+        right.id &&
+        left.id !== right.id,
+    );
+    for (let i = 0; i < 2; i++) {
+      await Promise.all([list(first, "concurrentLegacy"), list(second, "concurrentModern")]);
+      check((await timed("dbHealth", () => api("/health/db"))).status === "ok");
+    }
+    stage = "revocation isolation";
+    await revoke(a);
+    await denied(a);
+    await list(second, "survivingList");
+    check((await me(b)).id === right.id);
+    await revoke(b);
+    await denied(b);
+    console.log(
+      "PASS two identities, 2025 initialization, 2026 discovery, four tools, concurrent access and independent revocation. Milliseconds",
+      samples,
+    );
   }
-  stage = "modern discovery";
-  const second = await connect(b, "auto", "modernConnect");
-  await list(second, "modernList");
-  stage = "independent owners";
-  const me = (token) => timed("authenticatedMe", () => api("/api/auth/me", token));
-  const left = await me(a),
-    right = await me(b);
-  check(
-    left.kind === "evaluation" &&
-      right.kind === "evaluation" &&
-      left.id &&
-      right.id &&
-      left.id !== right.id,
-  );
-  for (let i = 0; i < 2; i++) {
-    await Promise.all([list(first, "concurrentLegacy"), list(second, "concurrentModern")]);
-    check((await timed("dbHealth", () => api("/health/db"))).status === "ok");
-  }
-  stage = "revocation isolation";
-  await revoke(a);
-  await denied(a);
-  await list(second, "survivingList");
-  check((await me(b)).id === right.id);
-  await revoke(b);
-  await denied(b);
-  console.log(
-    "PASS two identities, 2025 initialization, 2026 discovery, empty tools, concurrent access and independent revocation. Milliseconds",
-    samples,
-  );
 } catch {
   console.error("MCP verification failed at", stage);
   process.exitCode = 1;
