@@ -62,3 +62,19 @@ Strict inputs, no-store responses, request metadata logging only, hashed keys an
 Strict shared schemas reject caller-supplied approval flags. Repeating ordinary confirmation cannot approve the separate challenge. The server checks the authenticated owner, expiry, current profile, address, cart version and recalculated summary before consuming a preview. The same transaction writes immutable purchase snapshots and clears the cart. Keyed replay returns a completed response without another write. A consumed confirmation remains spent even if its replay key expires.
 
 Owner PowerShell checks verified denial above ₹2,000. Registered high-value approval has mocked coverage only. Keep ordinary host assertions distinct from independent human evidence. Phase 6 must address [external approval](CHECKOUT.md) without an evaluator exception. Live Supabase session expiration and data retention decisions remain open in [known issues](KNOWN_ISSUES.md).
+
+## Phase 5C · lifecycle and worker boundary
+
+User cancellation updates only `(status, updatedAt, cancelledAt, cancellationReason, nextStatus, nextTransitionAt)` on owned `PLACED`/`ACCEPTED` orders via RLS `cancel_own_order`. `order_events` no longer uses a broad `FOR ALL` policy; runtime inserts are restricted to `PLACED` (`checkout`, `seq=1`) or `CANCELLED` (`user`, `previousStatus IN ('PLACED','ACCEPTED')`, `seq IN (2,3)`). The background simulator executes solely `twiggy.advance_due_orders(...)`, a `SECURITY DEFINER` function with locked `search_path = pg_catalog, pg_temp`, revoked from `PUBLIC`/`anon`/`authenticated`/`service_role`, granted `EXECUTE` only to `twiggy_runtime`, returning a linkable order UUID, two statuses and a timestamp (no owner IDs, addresses, items, totals or credentials). Trigger `twiggy.enforce_order_update()` blocks immutable snapshot edits, backward/skipped transitions and edits to terminal orders. See [order lifecycle](ORDER_LIFECYCLE.md).
+
+### Independent review · Codex · 2026-12-24
+
+The original privileged worker trusted a caller clock. A second gap allowed a cancellation-shaped history row without cancellation. Both were SQL privileges, with no public status setter found. The [corrective migration](../packages/database/prisma/migrations/20261224000500_lifecycle_guards/migration.sql) uses database time and immutable stage gaps, tightens event RLS, seals lines after placement and requires corresponding events at commit. The trigger-only definer `require_transition_event` can see the transaction's pending events when the original definer has already returned. Direct invocation is revoked from runtime and API roles. Both definers qualify application tables and set `pg_catalog, pg_temp`.
+
+Treat the restricted login as trusted server infrastructure. The server sets transaction-local ownership after authentication. The role can set this context itself and an ownerless worker can advance due orders globally. Never expose arbitrary SQL, the worker, or returned order IDs through a tool. A future transport must pass verified context through the same services. Browser writes also require a trusted origin. No new authentication credentials or administrative grants were needed.
+
+Startup diagnostics use allowlisted codes, stage, PID and port. No raw connection errors, configuration values, cancellation text or tokens belong in diagnostics. The live PowerShell check refuses redirects and attempts revocation even after partial issuance. See [test evidence](TESTING.md).
+
+### P5C-002 final audit · Google Antigravity · 2026-12-24
+
+Independently confirmed all live `pg_proc`, `pg_trigger`, and `pg_policies` definitions in Supabase match `20261224000400_order_lifecycle` and `20261224000500_lifecycle_guards`, verified zero anomalies across hosted orders/events, and verified `npm.cmd run test:runtime` passes on the final rerun. All open limitations (`K17`, `K20`, `K22`, `K23`/`DEC-053`, `K24`, `K25`, `K27`) remain accurately documented.

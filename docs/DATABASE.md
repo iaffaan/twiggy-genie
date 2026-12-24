@@ -131,3 +131,19 @@ Least-privilege grants revoke all public and API-role access, grant `twiggy_runt
 | idempotency_records | Primary key over owner, operation and key digest. Result, request fingerprint and expiry |
 
 The runtime can select and insert subject to policies. No deletes or updates to purchases, events, lines or replay rows. Only confirmation, challenge, approval, consumption and invalidation columns of a pending preview are updatable. The database relies on a trusted server to select the local owner and verify consent. See [checkout](CHECKOUT.md) for the ER diagram and retention implications. Run `npm.cmd run test:runtime` for restricted rollback-only verification.
+
+## Phase 5C · order lifecycle and simulator
+
+[Migration 20261224000400_order_lifecycle](../packages/database/prisma/migrations/20261224000400_order_lifecycle/migration.sql) adds `OrderTransitionSource` (`checkout`, `simulator`, `user`), additive lifecycle columns on `orders` (`updatedAt`, `acceptedAt`, `preparingAt`, `outForDeliveryAt`, `deliveredAt`, `cancelledAt`, `cancellationReason`, `nextStatus`, `nextTransitionAt`, `simulationAccelerated`) and additive event columns on `order_events` (`eventId`, `sequence`, `previousStatus`, `source`, `reason`). Hosted checksum matches local SHA-256 `b5ab6093671d4c88c9906b8145bce08c7e048f396acb212f2087369740e6df7a`.
+
+Existing pre-5C orders (3 `PLACED` rows) had `updatedAt` backfilled from `placed` and kept `nextStatus = NULL` / `nextTransitionAt = NULL` so legacy records are never unexpectedly mutated on boot; their `order_events` rows received `sequence = 1`, `previousStatus = NULL`, `source = 'checkout'` and generated `eventId`.
+
+New protections: partial index `orders_pending_transition_idx`, deterministic history index `orders_owner_placed_id_idx`, transition/timestamp `CHECK` constraints, `UNIQUE ("eventId")` and `UNIQUE ("orderId", "sequence")`, `BEFORE UPDATE` trigger `twiggy.enforce_order_update()`, owner-scoped cancellation `UPDATE` grant/policy (`cancel_own_order`), tightened `order_events` policies (`read_own_events`, `insert_initial_event`, `insert_cancel_event`), and original `SECURITY DEFINER` worker `twiggy.advance_due_orders(...)` (`search_path = pg_catalog, twiggy`, `FOR UPDATE SKIP LOCKED`, limited transition fields, subsequently hardened below). See [order lifecycle](ORDER_LIFECYCLE.md).
+
+### Corrective migration · Codex · 2026-12-24
+
+[20261224000500_lifecycle_guards](../packages/database/prisma/migrations/20261224000500_lifecycle_guards/migration.sql) was reviewed and applied once. All seven hosted migration checksums matched. The new SHA-256 is `38d1c1a23f5bec522a59ca6ed8731a82ec2a65df0b160808e2fe3095d594ff27`. No earlier SQL changed. Do not redeploy either 5C migration to the verified project.
+
+`orders.stageSeconds` is an immutable three-element positive integer array with a constant default. New runtime placements require a valid initial schedule. `seal_order_lines` closes line insertion on the first event. Event RLS and the deferred trigger enforce matching state changes. Both definers use qualified names and `pg_catalog, pg_temp`. The worker uses statement time and stored delays. See [lifecycle](ORDER_LIFECYCLE.md) and [security](SECURITY.md).
+
+All 31 application timestamp columns (plus 3 in `_prisma_migrations`, 34 `timestamptz` columns total in `twiggy`, 0 naive) were verified as `timestamptz(3)` with Prisma `@db.Timestamptz(3)`. The hosted session reported UTC before and after. No timezone setting or prior instant was changed for display. During `P5C-002`, all seven local LF migration SHA-256 checksums, function definitions (`advance_due_orders`, `enforce_order_update`, `require_transition_event`), deferred trigger `order_transition_has_event`, and RLS policies were independently re-verified read-only.

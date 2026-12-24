@@ -2,16 +2,73 @@
 
 ## Current checkpoint
 
-P5B-002 / Codex / 2026-12-24 / verified Phase 5B Git checkpoint on main. Parent f22a16e is Antigravity's P5A-002. Resolve this checkpoint with `git log -1 --format=%H --grep="^feat: implement transactional checkout, expiring confirmations and durable idempotency$"`. Compare with `git ls-remote origin HEAD refs/heads/main` when checking synchronization. Historical sections below describe earlier work.
+P5C-002 / Google Antigravity (Gemini Helium, Extra High) / 2026-12-24 / Verified Phase 5C Git checkpoint on `main`, parent commit `59cd9da243a6531186858f8965122a5e386f7b20` (`P5B-002` by Codex). Original Phase 5C implementation (`P5C-001`) by Google Antigravity; independent engineering/security review and corrective migration (`20261224000500_lifecycle_guards`, `DEC-061`–`DEC-065`) by OpenAI Codex; final interruption recovery, completeness audit, requirement traceability matrix and Git publication (`P5C-002`) by Google Antigravity. Resolve this commit with `git log -1 --format=%H --grep="^feat: implement persistent order lifecycle, tracking, cancellation and restart-safe simulation$"`. See [ORDER_LIFECYCLE.md](ORDER_LIFECYCLE.md), [TESTING.md](TESTING.md), [FLOW.md](FLOW.md) and `DEC-054` through `DEC-065`.
 
 ## Evidence and failed approaches
+
+- **Interruption audit verdict:** Zero truncated files, zero TODO/FIXME/placeholder markers, zero `.skip`/`.only` tests, zero unintended `console.log` calls in production/test code, zero schema/migration drift, zero order/event anomalies in hosted Supabase. All 5 Codex corrective areas (`DEC-061`–`DEC-065`) are completely integrated.
+- **Final automated & hosted verification (P5C-002):** `npm.cmd run db:validate`, `npm.cmd run db:migrate:status`, `npm.cmd run db:verify` (120 restaurants, 3,000 dishes, 6 cities, 25/menu unchanged), `npm.cmd run verify` (`23 documents, 65 decisions checked`, strict `typecheck`, `lint` 0 warnings, `format:check`, **254 tests across 9 files**, full production builds including Next.js 16.5.3 Turbopack), and `npm.cmd run test:runtime` all passed. Note: one back-to-back `npm.cmd run test:runtime` invocation immediately after `db:verify` exited `1` transiently; both a diagnostic replay and the final official `npm.cmd run test:runtime` passed with zero changes.
+- **Database checksums & timezone:** All 7 local LF SQL migrations match hosted `twiggy._prisma_migrations` byte-for-byte (`20261224000400_order_lifecycle`: `b5ab6093671d4c88c9906b8145bce08c7e048f396acb212f2087369740e6df7a`; `20261224000500_lifecycle_guards`: `38d1c1a23f5bec522a59ca6ed8731a82ec2a65df0b160808e2fe3095d594ff27`). Hosted `TimeZone = 'UTC'`, 34 `timestamptz` columns total (`31` application + `3` `_prisma_migrations`), `0` naive columns. Hosted orders: `3` unscheduled legacy Phase 5B `PLACED`, `7 DELIVERED`, `4 CANCELLED`; `0` duplicate/orphan/mismatched events.
+- **Distinct prior evidence preserved:** Owner manually ran `npm.cmd run verify` (**246 tests**, before Codex's fixes) and `scripts/verify-order-lifecycle.ps1 -Port 4000` (2 synthetic orders). Codex separately ran `254` tests, `scripts/verify-lifecycle-restart.mjs 46159` (`K26` resolved at row level), and `scripts/verify-order-lifecycle.ps1 -Port 46160` (2 synthetic orders). Do not claim the owner manually ran the 254-test suite.
+- **Open limitations preserved:** `K17` (live token expiration), `K20` (live registered-user commerce), `K22` (registered cookie cart mutations), `K23` (`DEC-053` external high-value MCP approval requirement), `K24` (retention policy), `K25` (3 unscheduled historical Phase 5B `PLACED` orders), `K27` (live registered-cookie tracking/cancellation unverified — mocked only).
+
+## Next authorized work
+
+Stop after publishing and verifying `P5C-002`. Do **not** begin Phase 6 without explicit authorization. For a future Phase 6 session, recover via `AGENTS.md` and `docs/HANDOFF.md`, keep `DEC-053` intact (design and test a trusted external-host approval interaction for totals above ₹2,000 with no evaluator bypass), reuse `packages/commerce` services directly from `/mcp` (`search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`), and keep all credentials, confirmation IDs, challenge IDs and worker `order_id` outputs out of model context. Note: the owner's `tsx watch` dev server on port `4000` was left untouched; restart it to ensure Codex's latest `runtime.ts` changes are loaded if still running an older build.
+
+## Historical P5C-001 independent review
+
+P5C-001 independent review complete / OpenAI Codex / 2026-12-24 / main at 59cd9da. Google Antigravity (Gemini Helium, Extra High) authored Phase 5C. Codex authored the independent fixes, regressions and review records. All changes remain unstaged and uncommitted. See [testing](TESTING.md), [lifecycle](ORDER_LIFECYCLE.md), [flow](FLOW.md) and DEC-061 through DEC-065.
+
+### Evidence and failed approaches
+
+- Final review checks passed. `npm.cmd run verify` passed all 254 tests in 9 files, type checking, lint, formatting and production builds. Updated docs check passed for 23 documents and 65 decisions. Hosted migration status, read-only catalogue parity (120 restaurants and 3,000 dishes) and rollback-only runtime checks passed. The owner separately reported 246 original tests and the evaluation script on port 4000. K27 remains open for live registered-cookie tracking and cancellation. Live Supabase expiry remains untested.
+- The SQL worker now uses statement time and frozen delays. Event policies and a deferred trigger bind changes to history. The first event seals receipt lines. Tracking reads a single snapshot. Startup and shutdown tests passed including the occupied-port reproduction. The original incident is consistent with a bind failure but lacks a diagnostic code. The shared display helper defaults to Asia/Kolkata. No frontend work.
+- No staged changes. Candidates include both already-applied 5C migrations, the LF attribute for SQL and the new test harness. Earlier SQL is unchanged. A local scan of Git-visible files and browser static assets found no configured secrets or credential-pattern matches. Private environment, datasets and generated outputs remain excluded.
+
+### Review milestones (chronological notes, newest first)
+
+- Codex live script on port 46160 passed all 14 scenarios using evaluation bearers and the existing worker for progression. Two additional synthetic orders. Final hosted read saw 3 unscheduled historical PLACED, 7 DELIVERED and 4 CANCELLED. No inconsistent histories in the aggregate check. All seven checksums matched. DEC-061 through DEC-065 record the review.
+
+- Codex review update. Hosted db:migrate:status, db:verify and expanded test:runtime passed. One new synthetic purchase in the isolated restart check, bearer revoked. Guarded downtime at 37 seconds still showed PLACED alone. The restarted process wrote all four steps and returned five unique events. K26 isolated at the row level. The first occupied-port regression reproduced false listening on EADDRINUSE. Express 5 invokes the callback on failure. Switched to the server listening event.
+
+- Codex reviewed and applied only 20261224000500_lifecycle_guards with explicit owner approval. All seven hosted checksums match. Aggregate pre/post comparisons of eleven historical orders (all prior fields), lines and events matched. No timezone changes.
+
+- Recovered the original worktree and checked the six migration checksums. All matched. Hosted session UTC, all 31 application timestamps timestamptz(3). Eleven purchases, none scheduled at inspection. Healthy Twiggy listener on 4000 left running. Original startup error lacked a code. Found caller-controlled worker time and cancellation events independent of order state. Owner approved one new corrective migration.
+
+## Next authorized work
+
+Stop here for owner authorization of a Git checkpoint. Do not stage, commit, push, repeat the migrations, reseed or begin Phase 6. Each live lifecycle script persists synthetic orders. The existing server on port 4000 was left running and may need an owner-controlled restart to load source changes.
+
+## Historical P5C-001
+
+P5C-001 / Google Antigravity (Gemini Helium, Extra High) / 2026-12-24 / Phase 5C verified locally and against hosted Supabase PostgreSQL on `main`, parent commit `59cd9da243a6531186858f8965122a5e386f7b20` (`P5B-002` by Codex). Changes are **uncommitted and unstaged** for independent owner verification. Recover with `git status --short -uall`, `git log -5 --oneline` and `git diff`. See [ORDER_LIFECYCLE.md](ORDER_LIFECYCLE.md), [FLOW.md](FLOW.md), `DEC-054` through `DEC-060` and [TESTING.md](TESTING.md).
+
+### Evidence and failed approaches
+
+- **Migration deployed:** `20261224000400_order_lifecycle` (checksum `b5ab6093671d4c88c9906b8145bce08c7e048f396acb212f2087369740e6df7a`, `finished: true`, `rolled_back: false`). Do not reapply or reseed. All 3 legacy Phase 5B orders kept `status = 'PLACED'`, `nextStatus = NULL`, `nextTransitionAt = NULL`, `updatedAt = placed`, with backfilled `PLACED` events (`seq = 1`, `source = 'checkout'`).
+- **Final automated checks:** `npm.cmd run verify` passed (`23 documents, 60 decisions checked`, strict `typecheck`, `lint` 0 warnings, `format:check`, **246 tests across 8 files**, full production builds). `npm.cmd run db:verify` matched 120 restaurants and 3,000 dishes. `npm.cmd run test:runtime` passed all 11 RLS tables, column locks, `advance_due_orders` worker security/no-PII, `enforce_order_update()` trigger and clean pooled reuse.
+- **Live bugs caught & fixed:** (1) `tests/foundation.test.ts` caught new `SIMULATOR_*` fields inside `parseEnv` → restored `apps/server/src/config/env.ts` and moved parsing to `readSimulatorConfig` in `simulator.ts`. (2) `scripts/runtime-checkout.mjs` needed `::timestamptz` cast, actual `consumed` timestamp for duplicate `23505`, and `22023` for trigger denial. (3) Initial live `verify-order-lifecycle.ps1` caught `receipt()` returning `row.status` instead of immutable `"PLACED"` (causing 500 after progression) → fixed to emit `status: "PLACED"` with regression test.
+- **Live verification passed:** `scripts/verify-order-lifecycle.ps1 -Port 46151` (default `15/30/60/90`, Scenarios 1–14), multi-worker recovery check (`K26` — sibling owner `tsx watch` `PID 5032` cooperated via `FOR UPDATE SKIP LOCKED` with zero duplicate/skipped stages), `scripts/verify-checkout.ps1`, `scripts/verify-cart.ps1` and `scripts/verify-commerce.ps1` all passed.
+- **Persistent synthetic orders:** 6 created during Phase 5C verification (`9` total rows in `twiggy.orders`: `3` untouched legacy Phase 5B `PLACED`, `4 DELIVERED`, `2 CANCELLED`; matching `order_events`: `9 PLACED`, `4 ACCEPTED`, `4 PREPARING`, `4 OUT_FOR_DELIVERY`, `4 DELIVERED`, `2 CANCELLED`). All temporary tokens revoked.
+- **Open limitations:** `K17`, `K20`, `K22`, `K23` (DEC-053 external high-value MCP approval requirement), `K24`, `K25` (legacy Phase 5B orders unscheduled), `K26` (multi-worker live recovery note), `K27` (owner manual Phase 5C verification pending).
+
+### Next authorized work
+
+Stop at `P5C-001`. Leave all changes uncommitted and unstaged for independent owner verification. Do **not** commit, push or start Phase 6 (MCP server, `track_order`/`cancel_order` tools, external high-value approval protocol per `DEC-053`, Gemini agent, SSE or frontend redesign) without explicit authorization.
+
+## Historical P5B-002
+
+P5B-002 / Codex / 2026-12-24 / verified Phase 5B Git checkpoint on main. Parent f22a16e is Antigravity's P5A-002. Resolve this checkpoint with `git log -1 --format=%H --grep="^feat: implement transactional checkout, expiring confirmations and durable idempotency$"`. Compare with `git ls-remote origin HEAD refs/heads/main` when checking synchronization. Historical sections below describe earlier work.
+
+### Evidence and failed approaches
 
 - [Owner PowerShell verification](TESTING.md) recorded separately. D0618 placed once at INR 272. Missing, spent and stale confirmations failed. INR 2176 required another approval. Earlier scripted evidence and mock-provider results remain distinct. This checkpoint created no persistent orders.
 - npm.cmd run verify passed all 236 tests across seven files, typecheck, lint, formatting and production builds. Final docs:check covers 22 documents and 53 decisions. Reviewed the 39-file change and index for credentials, generated artifacts and datasets. Only the safe environment template is included.
 - db:migrate:status, db:verify and test:runtime passed. The single deployed checkout entry matches the [migration checksum](DATABASE.md). All fields matched for 120 restaurants and 3000 dishes. Do not reapply the migration or reseed for verification.
 - Additional in-memory retry checks passed for all five cart mutations. K21 is resolved for keyed mutations and placement. Unkeyed ADD still needs the original expectedVersion for safe retries. Review K17 and K20 through K24 in [known issues](KNOWN_ISSUES.md). DEC-053 records an external approval requirement for Phase 6. No evaluator bypass.
 
-## Next authorized work
+### Next authorized work
 
 Stop after publishing and verifying this checkpoint. Phase 5C requires separate authorization.
 

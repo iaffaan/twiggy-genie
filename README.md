@@ -3,7 +3,7 @@ AI-powered food ordering platform with MCP integration, conversational commerce 
 
 ## India AI Open · Round 2
 
-Phase 0 covers the engineering plan and a reproducible audit of the supplied food catalog. Phase 1 adds a development page and a health API. Phase 2 adds Supabase PostgreSQL ingestion and database health. Phase 3 adds [authentication and profiles](docs/AUTHENTICATION.md). Phase 4 adds [personalized catalogue search](docs/COMMERCE.md). Phase 5A adds [persistent cart management and deterministic safety](docs/CART.md). Phase 5B adds [simulated checkout and receipts](docs/CHECKOUT.md). Lifecycle tracking (5C), MCP and AI remain future work.
+Phase 0 covers the engineering plan and a reproducible audit of the supplied food catalog. Phase 1 adds a development page and a health API. Phase 2 adds Supabase PostgreSQL ingestion and database health. Phase 3 adds [authentication and profiles](docs/AUTHENTICATION.md). Phase 4 adds [personalized catalogue search](docs/COMMERCE.md). Phase 5A adds [persistent cart management and deterministic safety](docs/CART.md). Phase 5B adds [simulated checkout and receipts](docs/CHECKOUT.md). Phase 5C adds [order lifecycle, tracking, cancellation and the persistent simulator](docs/ORDER_LIFECYCLE.md). MCP and AI remain future work.
 
 ## Local workspace
 
@@ -84,3 +84,11 @@ No ordering evaluations have run. Success, violations, calls, latency and cost r
 ## Checkout verification
 
 See [checkout](docs/CHECKOUT.md) for authenticated routes, host consent requirements and optional Idempotency-Key usage. Set CHECKOUT_TTL_SECONDS and IDEMPOTENCY_TTL_SECONDS in the API process or apps/server/.env if overriding 300 and 86400. From the root, run `npm.cmd run verify` then `npm.cmd run start -w @twiggy/server`. In a second PowerShell terminal run `.\scripts\verify-checkout.ps1 -Port 4000`. This requires the local built API, the same restricted hosted database and the baseline pricing policy. Each successful run persists one simulated order for a new evaluation identity. No real payments. See [test boundaries](docs/TESTING.md).
+
+## Order lifecycle and simulator verification
+
+Authenticated clients can list orders via `GET /api/orders?page=1&limit=20`, view immutable `PLACED` receipts via `GET /api/orders/:orderId`, track live progression via `GET /api/orders/:orderId/tracking`, and cancel `PLACED`/`ACCEPTED` orders via `POST /api/orders/:orderId/cancel`. See [order lifecycle](docs/ORDER_LIFECYCLE.md) for the state machine, `SIMULATOR_*` environment overrides (defaults 15s / 30s / 60s / 90s), and restart-safe worker security.
+
+Run `.\scripts\verify-order-lifecycle.ps1 -Port 4000` in a second PowerShell terminal against the running server (which runs the persistent simulator by default). Each run persists two synthetic evaluation orders (one `DELIVERED`, one `CANCELLED`) and revokes temporary tokens.
+
+For the isolated restart check after a successful build, run `node scripts/verify-lifecycle-restart.mjs 46159` with a free loopback port and configured restricted runtime access. This opt-in live test persists one additional evaluation order and revokes its token. It holds only the synthetic order across downtime. See [testing](docs/TESTING.md) before running. Both Phase 5C migrations are already applied to the verified hosted project.

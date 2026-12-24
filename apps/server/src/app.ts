@@ -33,6 +33,7 @@ export function createApp(
   search?: Parameters<typeof commerceRoutes>[1],
   cart?: Parameters<typeof cartRoutes>[1],
   orders?: Parameters<typeof orderRoutes>[2],
+  lifecycle?: Parameters<typeof orderRoutes>[3],
 ) {
   const app = express();
   app.disable("x-powered-by");
@@ -91,7 +92,7 @@ export function createApp(
   app.use("/api", identityRoutes(config, services));
   app.use("/api", commerceRoutes(services, search));
   app.use("/api", cartRoutes(services, cart));
-  app.use("/api", orderRoutes(config, services, orders));
+  app.use("/api", orderRoutes(config, services, orders, lifecycle));
   app.use((_req, res) => sendError(res, 404, { code: "NOT_FOUND", message: "Route not found" }));
   app.use(handleError);
   return app;

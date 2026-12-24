@@ -11,7 +11,11 @@ export function seconds(name: string, fallback: number) {
     throw new Error("Invalid checkout duration");
   return n;
 }
-export function locked<T>(owner: string, work: (tx: Tx) => Promise<T>) {
+export function locked<T>(
+  owner: string,
+  work: (tx: Tx) => Promise<T>,
+  isolationLevel: "ReadCommitted" | "RepeatableRead" = "ReadCommitted",
+) {
   return database().$transaction(
     async (tx) => {
       await tx.$queryRaw`SELECT set_config('twiggy.owner',${owner},true)`;
@@ -20,7 +24,7 @@ export function locked<T>(owner: string, work: (tx: Tx) => Promise<T>) {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${owner},2))`;
       return work(tx);
     },
-    { timeout: 45000, maxWait: 15000, isolationLevel: "ReadCommitted" },
+    { timeout: 45000, maxWait: 15000, isolationLevel },
   );
 }
 export async function current(tx: Tx, who: Identity) {

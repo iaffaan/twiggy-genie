@@ -436,3 +436,109 @@ Codex reviewed Antigravity's P5A-002 version checks, rollback, lock 2 and cart p
 ### P5B-002 final review · 2026-12-24 · Codex
 
 Execution paths are unchanged. Reviewed orderRoutes, checkout.resolve, confirm, approve, place, purchase, receipt and the shared locked and replay helpers against the migration and [verification evidence](TESTING.md). The owner exercised the rejection paths and ordinary placement independently. The Phase 6 external approval requirement remains a design task.
+
+## Phase 5C session · 2026-12-24 · Google Antigravity (Gemini Helium, Extra High)
+
+Added explicit order lifecycle state machine, persistent `order_events` metadata, hardened `SECURITY DEFINER` simulator worker `twiggy.advance_due_orders(...)`, `BEFORE UPDATE` trigger `twiggy.enforce_order_update()`, paginated history (`GET /api/orders`), live tracking (`GET /api/orders/:orderId/tracking`), transactional cancellation (`POST /api/orders/:orderId/cancel`), and restart-safe chained `setTimeout` simulator started from `apps/server/src/index.ts`. Preserved `POST /api/orders` and `GET /api/orders/:orderId` as immutable Phase 5B receipts.
+
+```mermaid
+sequenceDiagram
+  participant S as Server runtime.ts
+  participant W as createOrderSimulator
+  participant DB as PostgreSQL
+  participant C as Client
+  participant R as orderRoutes
+  participant L as OrderLifecycleService
+  S->>W: start() on listening event
+  W->>DB: Immediate catch-up tick -> advance_due_orders()
+  DB->>DB: Partial index + FOR UPDATE SKIP LOCKED + insert order_events
+  loop Every SIMULATOR_POLL_INTERVAL_MS (chained, non-overlapping)
+    W->>DB: advance_due_orders(batch, statement time, compatibility delays)
+  end
+  C->>R: GET /api/orders/:id/tracking
+  R->>L: trackOrder(owner, orderId)
+  L->>DB: locked(RepeatableRead) -> order.findUnique with items and events (RLS)
+  L-->>C: orderTrackingSchema (live status, timeline, immutable snapshots)
+  C->>R: POST /api/orders/:id/cancel { reason? } + Idempotency-Key
+  R->>L: cancelOrder(owner, orderId, body, key)
+  L->>DB: locked() -> replay() -> read status -> conditional UPDATE -> insert CANCELLED event
+  L-->>C: orderTrackingSchema (CANCELLED) or 409 conflict
+  S->>W: SIGINT/SIGTERM -> stop() clears timer & awaits in-flight tick
+  S->>DB: disconnect()
+```
+
+```mermaid
+flowchart TD
+  Cancel[cancelOrder] --> Replay{Keyed replay hit?}
+  Replay -- yes --> ReturnOld[Return stored OrderTracking]
+  Replay -- no --> Read[Read status via receipt_read RLS]
+  Read --> Exists{Exists & owned?}
+  Exists -- no --> E404[404 ORDER_NOT_FOUND]
+  Exists -- yes --> Allow{PLACED or ACCEPTED?}
+  Allow -- no --> E409[409 ALREADY_CANCELLED / ALREADY_DELIVERED / NOT_CANCELLABLE]
+  Allow -- yes --> CAS[UPDATE orders SET status=CANCELLED WHERE status=current]
+  CAS -- count=1 --> Ev[INSERT order_events CANCELLED seq 2 or 3]
+  Ev --> Store[Save optional replay & commit]
+  CAS -- count=0 --> Retry{Attempt < 2?}
+  Retry -- yes --> Read
+  Retry -- no --> E409
+```
+
+Paths under `packages/commerce/src/lifecycle` unless qualified.
+
+| Function and file | Purpose and inputs | Output | Caller and calls | Effects | Errors |
+| --- | --- | --- | --- | --- | --- |
+| `state-machine.ts` `canTransition`, `assertValidTransition`, `assertCanCancel`, `eventSequenceForTransition`, `isCancellationEligible`, `isTerminalStatus`, `nextSimulatorStatus` | Define strict linear transitions, source rules and cancellation cutoff (`PLACED`/`ACCEPTED` only) | Boolean, sequence `1..5` or next status | `service.ts` and `simulator.ts` | Pure functions | `INVALID_ORDER_TRANSITION`, `ORDER_NOT_CANCELLABLE`, `ORDER_ALREADY_DELIVERED`, `ORDER_ALREADY_CANCELLED` |
+| `simulator.ts` `validateSimulatorSchedule`, `readSimulatorSchedule`, `readSimulatorConfig`, `stageDeltas`, `initialTransitionAt` | Validate `SIMULATOR_*` env settings (default `15/30/60/90`, poll `2000ms`, batch `20`) and derive stage deltas | Validated config / schedule / `Date` | `apps/server/src/runtime.ts`, `checkout/service.ts` `purchase` | Pure validation (keeps `apps/server/src/config/env.ts` unchanged for Phase 1 test compatibility) | Throws on invalid bounds or non-increasing offsets |
+| `simulator.ts` `advanceDueOrders`, `createOrderSimulator` | Call `twiggy.advance_due_orders(...)` in bounded catch-up passes via chained unref'd `setTimeout` | `AdvancedOrderTransition[]` / simulator handle | `apps/server/src/runtime.ts` `startServer()` and `shutdown()`; tests inject `advance` and `clock` | Advances due orders with only linkable order ID, statuses and instant returned; drains cleanly on stop | Logs redacted `simulator_error` via `onError` |
+| `service.ts` `createOrderLifecycleService` (`listOrders`, `trackOrder`, `cancelOrder`) | Paginated owner history, live tracking timeline, and atomic cancellation with optional `Idempotency-Key` | Validated `OrderHistoryResponse` or `OrderTracking` | `apps/server/src/orders.ts` (future MCP `track_order`/`cancel_order`) calls `locked()`, `replay()`, `tx.order.*`, `tx.orderEvent.create` | Owner-scoped RLS reads, conditional cancel update + event insert atomically | `400 INVALID_ORDER_ID`/`INVALID_REQUEST`/`INVALID_CANCEL_REQUEST`, `404 ORDER_NOT_FOUND`, `409` state/idempotency conflicts |
+| `apps/server/src/orders.ts` `orderRoutes` | Mount `GET /api/orders`, `GET /api/orders/:orderId/tracking`, `POST /api/orders/:orderId/cancel` alongside all 5 Phase 5B routes | Express router | `apps/server/src/app.ts` `createApp` | Cookie/bearer auth, `no-store`, optional `Idempotency-Key`, strict query rules (`allowQuery` for `GET /orders` only) | Maps `CartError` safely |
+| `apps/server/src/runtime.ts` `startServer`, `shutdown` | Read `readSimulatorConfig(process.env)`, start simulator after `listen()` (when enabled) and await `simulator.stop()` before `disconnect()` | `void` | Process entrypoint | Immediate restart catch-up tick + graceful drain | Redacted stderr on startup/simulator failure |
+| `packages/commerce/src/checkout/service.ts` `checkout`, `purchase` | Schedule newly created orders (`updatedAt`, `nextStatus='ACCEPTED'`, `nextTransitionAt`, `simulationAccelerated=true`) | Immutable `Receipt` | `orderRoutes` `POST /api/orders` | Preserves `orderEvent.create({ orderId, status: 'PLACED', created })` with DB defaults | Same transactional rollback as Phase 5B |
+| `scripts/runtime-checkout.mjs` `verifyCheckout` | Verify 5C column locks, `advance_due_orders` grants and limited output, `enforce_order_update` trigger, denied direct simulator event inserts and RLS cancel block at `PREPARING` | Pass/throw | `scripts/verify-runtime.mjs` | Runs inside rolled-back transaction | Fails on any grant/trigger/RLS regression |
+| `scripts/verify-order-lifecycle.ps1` | Live PowerShell 5.1 verification of Scenarios 1–14 (tracking to `DELIVERED`, concurrent cancel `200,409`, terminal `CANCELLED`, cross-user denial, immutable receipt, history pagination) | Console PASS/FAIL | Operator command | Persists 2 synthetic orders; revokes temporary eval tokens in `finally` | Throws sanitized stage failure |
+
+## Phase 5C independent review session · Codex · 2026-12-24
+
+Google Antigravity (Gemini Helium, Extra High) implemented the lifecycle above. Codex reviewed it against the live schema and corrected the following execution paths. The original function accepted time and delays from its caller. This could make a pending order eligible early. The original cancellation insert policy allowed a history row based on its shape alone. The corrective migration checks the order in both directions, so a customer reading history sees a genuine change.
+
+```mermaid
+flowchart TD
+  P[Validated checkout] --> S[Insert PLACED with first deadline and three delays]
+  S --> L[Write lines and initial event]
+  W[Listening event then bounded poll] --> D{Due by PostgreSQL statement time?}
+  D -->|No| Wait[Wait for next poll]
+  D -->|Yes| Row[Lock available rows and step once]
+  Row --> E[Write status and matching event]
+  C[Verified owner and optional replay] --> U[Conditional cancel from PLACED or ACCEPTED]
+  U -->|Won| R[Check event against cancellation under RLS]
+  U -->|Lost| Retry[Re-read and retry once or reject]
+  L --> T{Deferred event check}
+  R --> T
+  E --> T
+  T -->|Matches| Commit[Commit order and history]
+  T -->|Missing or inconsistent| Abort[Roll back]
+```
+
+Paths in commerce are relative to `packages/commerce/src`. SQL names below live in [20261224000500_lifecycle_guards](../packages/database/prisma/migrations/20261224000500_lifecycle_guards/migration.sql).
+
+| Function and file | Purpose and inputs | Output | Caller and calls | Effects | Errors |
+| --- | --- | --- | --- | --- | --- |
+| `apps/server/src/runtime.ts` startServer, failureEvent, shutdown | Parse environment and prepare optional worker | HTTP server and idempotent shutdown handle, safe error fields | `apps/server/src/index.ts` calls startServer, which calls parseEnv, readSimulatorConfig, createApp and createOrderSimulator | Starts polling on listening. SIGINT or SIGTERM drains HTTP and worker then disconnects | Bind failure reports stage, PID, port and allowlisted code. No success event on EADDRINUSE |
+| `checkout/service.ts` purchase | Persist confirmed receipt with validated schedule | Transactional writes | Checkout calls initialTransitionAt, stageDeltas, order.create, orderItem.createMany and orderEvent.create | PLACED event seals lines. First deadline and remaining delays survive restart | Any failure rolls back confirmation consumption, cart changes and purchase |
+| `lifecycle/simulator.ts` poll, tick, runPasses, advanceDueOrders, advanceBatch | Share one active tick and bound batch size and passes | Transition summaries | start calls poll then tick. runPasses calls advanceDueOrders, which delegates to advanceBatch on the shared database client | Polls immediately then chains one unref timer. Stop invalidates the generation, clears timer and waits for active work | Failed background call reports simulator_error. Stop prevents another pass |
+| SQL advance_due_orders | Bounded limit, legacy time and interval parameters | Order ID, prior and new statuses, instant | advanceBatch calls the definer. It checks statement_timestamp(), takes SKIP LOCKED rows and uses stageSeconds | Optional owner context narrows selection. One step and event per selected row in a statement | Invalid parameters rejected. Failure aborts the batch |
+| SQL require_transition_event | Inspect OLD and NEW at deferred trigger time | Trigger completion | order_transition_has_event checks order_events after checkout, worker or cancel | Verifies state, predecessor, reason and instant. RLS also checks cancellation sequence and actual cancelled state | Missing event raises 23514. Unauthorized insert fails with 42501 |
+| `lifecycle/service.ts` trackOrder and cancelOrder | Verified identity, canonical order UUID and strict cancellation input | Validated tracking response | orderRoutes calls services. `checkout/transaction.ts` locked sets local owner and locks 1 then 2. loadOrderWithDetails and projectTracking build the result | Tracking uses RepeatableRead across related queries. Cancellation uses ReadCommitted for replay and conditional retry | Foreign or missing 404. State conflicts 409. Failure to write history aborts changes |
+| `packages/shared/src/time.ts` formatCustomerTime | Date instant and optional IANA zone | Localized display string | Tests and future presentation callers use Intl.DateTimeFormat | Defaults to Asia/Kolkata without changing the instant | Invalid dates or zones raise RangeError |
+| `scripts/verify-lifecycle-restart.mjs` verify and childMain | Loopback port, restricted runtime and one fresh evaluation user | Stage assertions and exit status | Operator invokes verify, which forks childMain twice. startServer and createOrderSimulator run with scoped advancement on restart | Locks only the test order during downtime. Checks pg_blocking_pids before releasing to the replacement | Sanitized stage failure. Finally closes guard, attempts logout and stops test child |
+
+### Time through the system
+
+`apps/server/src/auth/routes.ts` issues evaluation deadlines from epoch time. `auth/tokens.ts` eligible and usable reject expiration at equality. Registered access verification belongs to Supabase. `checkout/service.ts` resolve compares instants and requires the persisted expiry to be later than consumption. `checkout/transaction.ts` replay checks the stored deadline. Tracking converts each Date via toISOString() to UTC with Z. Clock comparisons use instants even when local midnight falls between placement and acceptance. Future customer tracking, frontend and AI responses use Asia/Kolkata. Future restaurant hours and time-of-day logic use restaurant-local IANA rules.
+
+Rollback probes in `scripts/runtime-checkout.mjs` verifyCheckout and verifyCancel passed for premature worker calls, missing or fabricated cancellation history, late lines and both legitimate cancellation paths. The [test record](TESTING.md) separates hosted, mocked and owner-run evidence.
+
+## P5C-002 final completeness audit · Google Antigravity · 2026-12-24
+
+Re-verified every Phase 5C entry point and call chain directly against source files (`apps/server/src/index.ts`, `runtime.ts`, `app.ts`, `orders.ts`, `packages/shared/src/lifecycle.ts`, `time.ts`, `packages/commerce/src/lifecycle/{state-machine,simulator,service,index}.ts`, `packages/commerce/src/checkout/service.ts`, `transaction.ts`) and both SQL migrations (`20261224000400_order_lifecycle`, `20261224000500_lifecycle_guards`). Confirmed zero broken exports, zero missing route registrations, zero unintegrated corrective paths, and exact `order_items` sealing before `order_events` creation inside `purchase()`. Confirmed `listOrders` is already serialized against same-owner inserts by advisory locks `1` and `2` in `locked()` with immutable `order_items`. No production files modified during `P5C-002`.

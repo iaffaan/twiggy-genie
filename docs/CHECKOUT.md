@@ -76,7 +76,7 @@ erDiagram
   USERS ||--o{ IDEMPOTENCY_RECORDS : scopes
 ```
 
-The order references the exact preview owner, version, cart and amount. Lines store original name, ID, quantity, unit price, subtotal, diet and allergens. The receipt reads stored snapshots independently of future catalogue changes. No restaurant description, private street text, token or replay row is returned. Phase 5C will require a separately reviewed transition policy and event design. Preserve the original PLACED receipt and immutable amounts.
+The order references the exact preview owner, version, cart and amount. Lines store original name, ID, quantity, unit price, subtotal, diet and allergens. The receipt reads stored snapshots independently of future catalogue changes. No restaurant description, private street text, token or replay row is returned. `GET /api/orders/:orderId` preserves the immutable `PLACED` purchase receipt; Phase 5C adds [live lifecycle tracking, paginated history, transactional cancellation and the persistent simulator](ORDER_LIFECYCLE.md) on `GET /api/orders`, `GET /api/orders/:orderId/tracking` and `POST /api/orders/:orderId/cancel`.
 
 ## Lost responses and errors
 

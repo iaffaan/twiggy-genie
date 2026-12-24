@@ -1061,3 +1061,243 @@ Append every meaningful technology, library choice or installation, algorithm, a
 - Affected files — docs/CHECKOUT.md, docs/DEVELOPMENT_PLAN.md and docs/SECURITY.md
 - Verification method — Phase 6 must test a real host, stale or foreign previews, duplicate attempts, compatibility and safe refusal without proof. No transport implemented in Phase 5B.
 - Related decisions — DEC-049, DEC-052
+
+## DEC-054 · Explicit order state machine and cancellation policy
+
+- Decision ID — DEC-054
+- Date — 2026-12-24
+- Agent — Google Antigravity (Model: Gemini Helium, Reasoning effort: Extra High)
+- Development phase — 5C
+- Status — Accepted
+- Problem — Advance orders deterministically through required stages while preventing illegal, backward, skipped, duplicate or late-stage cancellation changes.
+- Context — Requirements specify `PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED` plus `cancel_order`. Phase 5B already defines the `OrderStatus` enum including `CANCELLED`.
+- Selected approach — Enforce strictly linear progression via `simulator`, and allow `user` cancellation only from `PLACED` (`seq = 2`) or `ACCEPTED` (`seq = 3`). Return `409 ORDER_NOT_CANCELLABLE` during `PREPARING`/`OUT_FOR_DELIVERY`, `409 ORDER_ALREADY_DELIVERED` after delivery, and `409 ORDER_ALREADY_CANCELLED` on unkeyed repeat cancellation (while keyed retries replay the stored `200`). Enforce rules in both `state-machine.ts` and PostgreSQL constraints + `BEFORE UPDATE` trigger `twiggy.enforce_order_update()`.
+- Alternatives considered — Allowing cancellation during preparation, returning `200` on unkeyed repeated cancellation, or enforcing transitions only in TypeScript.
+- Why this approach was selected — Matches the realistic kitchen-start cutoff and existing Phase 5B 409/idempotency convention (`CONFIRMATION_ALREADY_USED`), while PostgreSQL prevents illegal mutations from any code path.
+- Why other approaches were rejected — Cancelling mid-cooking confuses users; unkeyed 200 hides duplicate-request races; app-only checks cannot guard raw SQL or concurrent bugs.
+- Advantages — Unambiguous legal transitions and database-enforced invariants.
+- Disadvantages — Users cannot cancel once `PREPARING` starts (no refund simulation invented).
+- Trade-offs — Strict error codes (`ORDER_NOT_CANCELLABLE`, `ORDER_ALREADY_CANCELLED`, `ORDER_ALREADY_DELIVERED`) let future MCP tools explain why cleanly.
+- Affected files — packages/commerce/src/lifecycle/state-machine.ts, packages/database/prisma/migrations/20261224000400_order_lifecycle/migration.sql, docs/ORDER_LIFECYCLE.md
+- Verification method — Exhaustive `6 × 6 × 3` state-machine test matrix, cancel tests across all 6 statuses, hosted trigger/RLS denial checks and live `scripts/verify-order-lifecycle.ps1`.
+- Related decisions — DEC-051, DEC-052
+
+## DEC-055 · Separate immutable purchase receipt from live tracking
+
+- Decision ID — DEC-055
+- Date — 2026-12-24
+- Agent — Google Antigravity (Model: Gemini Helium, Reasoning effort: Extra High)
+- Development phase — 5C
+- Status — Accepted
+- Problem — Phase 5B's `GET /api/orders/:orderId` and `verify-checkout.mjs` assert exact deep equality with the initial `PLACED` receipt (`receiptSchema` fixes `status: "PLACED"`), while users need live status, timeline and history.
+- Context — Modifying `GET /api/orders/:orderId` to return live status or extra fields would break Phase 5B contracts and `checkout.test.ts:199`.
+- Selected approach — Keep `POST /api/orders` and `GET /api/orders/:orderId` as the exact immutable purchase receipt (`receiptSchema`, `status: "PLACED"`). Expose live tracking at `GET /api/orders/:orderId/tracking` (`orderTrackingSchema`), paginated history at `GET /api/orders` (`orderHistoryResponseSchema`), and cancellation at `POST /api/orders/:orderId/cancel`. Keep PostgreSQL defaults on new `order_events` metadata columns so Phase 5B's `checkout/service.ts` insert and `tests/checkout.test.ts:187` stay intact.
+- Alternatives considered — Mutating `receiptSchema` and `GET /api/orders/:orderId` to return live status, breaking Phase 5B tests.
+- Why this approach was selected — Preserves 100% backward compatibility with all 236 Phase 5B tests while providing complete live lifecycle APIs cleanly.
+- Why other approaches were rejected — Changing the frozen receipt contract violates the prompt's mandate to preserve existing behavior and blurs purchase-time snapshot vs live state.
+- Advantages — Clear semantic split between financial receipt and delivery status.
+- Disadvantages — Clients wanting live status must call `/tracking` or `GET /api/orders`.
+- Trade-offs — One additional route in exchange for zero breaking changes and clean MCP `track_order` mapping.
+- Affected files — packages/shared/src/lifecycle.ts, apps/server/src/orders.ts, packages/commerce/src/lifecycle/service.ts
+- Verification method — All 236 existing tests pass unchanged; `tests/order-lifecycle.test.ts` and `scripts/verify-order-lifecycle.ps1` verify receipt immutability after `DELIVERED`.
+- Related decisions — DEC-051
+
+## DEC-056 · Persistent PostgreSQL simulator and overdue recovery
+
+- Decision ID — DEC-056
+- Date — 2026-12-24
+- Agent — Google Antigravity (Model: Gemini Helium, Reasoning effort: Extra High)
+- Development phase — 5C
+- Status — Accepted
+- Problem — Advance orders automatically across server restarts and multiple backend instances without in-memory per-order timers, skipped stages, duplicate transitions or full-table scans.
+- Context — Node `setTimeout` dies on restart and duplicates work across horizontal replicas. Customer-facing `etaMinutes` reflects simulated road travel + prep time, distinct from demo progression speed.
+- Selected approach — Persist `nextStatus`, `nextTransitionAt` and `simulationAccelerated` on `twiggy.orders`, indexed by partial B-tree `orders_pending_transition_idx`. Run one chained `setTimeout` loop per server process (no `setInterval`, unref'd, awaited on shutdown) calling `twiggy.advance_due_orders(...)` with `FOR UPDATE SKIP LOCKED` and configurable strictly-increasing offsets (default `15/30/60/90` seconds). Catch up overdue orders strictly one stage at a time with `GREATEST(nextTransitionAt, updatedAt)` so zero stages are skipped. Trigger immediate catch-up on server startup.
+- Alternatives considered — Per-order `setTimeout`, cron service, Redis/BullMQ queue or skipping directly to the latest stage on restart.
+- Why this approach was selected — PostgreSQL is already the single source of truth; partial index + `SKIP LOCKED` keeps queries fast, restart-safe and replica-safe with zero new infrastructure or npm dependencies.
+- Why other approaches were rejected — In-memory timers lose state on restart; external queues add a second commit boundary and hosting dependency; skipping stages corrupts lifecycle history.
+- Advantages — Zero new dependencies, deterministic clock injection for tests, clean recovery after downtime.
+- Disadvantages — Poll interval introduces up to `SIMULATOR_POLL_INTERVAL_MS` (default 2s) latency beyond exact transition due time.
+- Trade-offs — Simple database polling is ideal for hackathon/medium scale and can later feed Phase 9 SSE events.
+- Affected files — packages/commerce/src/lifecycle/simulator.ts, apps/server/src/index.ts, migration.sql
+- Verification method — Fake-clock boundary tests (`14.999s` vs `15s`), 120s downtime overdue catch-up test, multi-worker parallel test, graceful start/stop test and live server restart check.
+- Related decisions — DEC-052, DEC-054
+
+## DEC-057 · Narrowly scoped SECURITY DEFINER simulator worker
+
+- Decision ID — DEC-057
+- Date — 2026-12-24
+- Agent — Google Antigravity (Model: Gemini Helium, Reasoning effort: Extra High)
+- Development phase — 5C
+- Status — Accepted
+- Problem — The background simulator must advance pending orders across all users without granting `twiggy_runtime` broad cross-user `SELECT`/`UPDATE` access or introducing administrative credentials into the runtime.
+- Context — RLS on `orders` and `order_events` scopes `twiggy_runtime` strictly to `twiggy.owner`.
+- Selected approach — Add a hardened `SECURITY DEFINER` function `twiggy.advance_due_orders(p_limit, p_now, p_a2p, p_p2o, p_o2d)` owned by `postgres` with `SET search_path = pg_catalog, twiggy`, revoked from `PUBLIC`/`anon`/`authenticated`/`service_role`, granted `EXECUTE` strictly to `twiggy_runtime`. It validates all parameter bounds (`limit 1..50`, intervals `1..86400`), advances only genuinely due legal transitions, and returns strictly `(order_id, previous_status, new_status, transition_at)` — zero owner IDs, addresses, items, totals or credentials.
+- Alternatives considered — Running simulator with `DATABASE_URL` (`postgres` BYPASSRLS), creating a second worker DB role/password, or disabling RLS on `orders`.
+- Why this approach was selected — Preserves single restricted runtime credential while mathematically bounding what the simulator can read or change.
+- Why other approaches were rejected — Admin credentials in the API violate Phase 2–5B least-privilege boundaries; a second login adds secret provisioning and rotation burden; disabling RLS breaks user isolation.
+- Advantages — Zero PII leakage from worker calls, zero admin creds in server runtime, zero extra secrets.
+- Disadvantages — Anyone possessing `RUNTIME_DATABASE_URL` can trigger due order advancement (though never prematurely, never backward, never cancelling, and never reading user data).
+- Trade-offs — Minimal attack surface while honoring strict Supabase RLS and least-privilege standards.
+- Affected files — packages/database/prisma/migrations/20261224000400_order_lifecycle/migration.sql, scripts/runtime-checkout.mjs
+- Verification method — `npm.cmd run test:runtime` checks `prosecdef`, locked `search_path`, revoked `anon`/`authenticated` execute, no PII return columns, early-call no-op and legal step advancement.
+- Related decisions — DEC-028, DEC-052
+
+## DEC-058 · Safe migration policy for existing Phase 5B orders
+
+- Decision ID — DEC-058
+- Date — 2026-12-24
+- Agent — Google Antigravity (Model: Gemini Helium, Reasoning effort: Extra High)
+- Development phase — 5C
+- Status — Accepted
+- Problem — Three Phase 5B `PLACED` orders already exist in Supabase with historical timestamps; decide whether the simulator should auto-advance them on startup.
+- Context — Section 4 and 6 require preserving existing Phase 5B orders and snapshots without unexpected mutations.
+- Selected approach — Backfill `updatedAt = placed` and existing `order_events` metadata (`eventId = gen_random_uuid()`, `sequence = 1`, `previousStatus = NULL`, `source = 'checkout'`), and leave `nextStatus = NULL` / `nextTransitionAt = NULL` on pre-5C orders. Schedule every **new** order created after Phase 5C immediately at `placed + acceptedSeconds`.
+- Alternatives considered — Scheduling all legacy `PLACED` orders with `placed + 15s` so the first boot advances them straight to `DELIVERED`.
+- Why this approach was selected — Respects historical records and prevents surprising mass status changes on first deploy while keeping legacy orders fully trackable (`simulatorScheduled: false`) and cancellable.
+- Why other approaches were rejected — Silently turning historical Phase 5B test orders into `DELIVERED` mutates prior phase evidence.
+- Advantages — Zero unintended writes to pre-5C orders and clean transition auditability.
+- Disadvantages — Pre-5C demo orders remain `PLACED` unless cancelled or manually scheduled in a future admin operation.
+- Trade-offs — Historical fidelity over retroactive simulation.
+- Affected files — packages/database/prisma/migrations/20261224000400_order_lifecycle/migration.sql, docs/DATABASE.md
+- Verification method — Post-migration read-only SQL confirmed all 3 legacy orders stayed `PLACED` with `nextStatus = NULL`, `nextTransitionAt = NULL`, `updatedAt = placed`, and backfilled `PLACED` events (`seq = 1`, `source = 'checkout'`).
+- Related decisions — DEC-051, DEC-056
+
+## DEC-059 · Deadlock-free cancellation without FOR UPDATE RLS hiding
+
+- Decision ID — DEC-059
+- Date — 2026-12-24
+- Agent — Google Antigravity (Model: Gemini Helium, Reasoning effort: Extra High)
+- Development phase — 5C
+- Status — Accepted
+- Problem — PostgreSQL applies `FOR UPDATE` RLS policies to `SELECT ... FOR UPDATE`. Using `cancel_own_order` (`USING status IN ('PLACED','ACCEPTED')`) would hide `PREPARING`/`DELIVERED`/`CANCELLED` rows as 0 rows (wrongly returning `404` instead of `409`).
+- Context — Cancellation must also avoid deadlocking with `advance_due_orders` and handle simultaneous `PLACED → ACCEPTED` or `ACCEPTED → PREPARING` races.
+- Selected approach — Read status through `receipt_read` (sees all owned orders), reject non-cancellable states with exact `409` codes, then issue conditional `UPDATE ... WHERE id = $1 AND owner = $2 AND status = $3`. On `count === 0` (race lost), retry once inside `READ COMMITTED` to either complete `ACCEPTED → CANCELLED` (`seq = 3`) or return the exact winning conflict code. Because `advance_due_orders` uses `FOR UPDATE SKIP LOCKED` and never takes advisory locks `1`/`2`, no lock cycle exists.
+- Alternatives considered — Relaxing `cancel_own_order` `USING` to all statuses or using `FOR SHARE` upgraded to `UPDATE`.
+- Why this approach was selected — Keeps RLS strictly scoped to `PLACED`/`ACCEPTED`, avoids upgrade deadlocks, and produces exact semantic HTTP status codes under concurrency.
+- Why other approaches were rejected — Broadening RLS `USING` weakens DB-level guarantees; `FOR SHARE` upgrade risks deadlocks between two concurrent cancels.
+- Advantages — Exact 404 vs 409 semantics, zero deadlocks, atomic event insertion and full rollback on failure.
+- Disadvantages — One extra read in the rare case of a simultaneous transition race.
+- Trade-offs — Minimal race overhead for airtight RLS and accurate error codes.
+- Affected files — packages/commerce/src/lifecycle/service.ts, migration.sql
+- Verification method — Hooked race tests (`PLACED → ACCEPTED` retry success, `ACCEPTED → PREPARING` conflict rejection), simultaneous cancel tests, event-failure rollback test and live PowerShell `200,409` race.
+- Related decisions — DEC-047, DEC-057
+
+## DEC-060 · No new third-party dependencies for Phase 5C
+
+- Decision ID — DEC-060
+- Date — 2026-12-24
+- Agent — Google Antigravity (Model: Gemini Helium, Reasoning effort: Extra High)
+- Development phase — 5C
+- Status — Accepted
+- Problem — Deliver the complete order lifecycle, tracking API, cancellation, and persistent simulator cleanly.
+- Context — Existing monorepo already provides Prisma 7.10.1, `pg` 8.23.1, Zod 4.6.7, Express 5.3.0, Vitest 5.1.2, and Supertest 7.3.2.
+- Selected approach — Add zero new npm dependencies. Use built-in Node `setTimeout` (unref'd chained loop), PostgreSQL `gen_random_uuid()`, partial indexes, triggers, and `FOR UPDATE SKIP LOCKED`.
+- Alternatives considered — Installing `bullmq`, `pg-boss`, `node-cron`, or `xstate`.
+- Why this approach was selected — Everything required is natively supported by PostgreSQL and TypeScript with less complexity and zero supply-chain surface.
+- Why other approaches were rejected — External schedulers add operational dependencies, extra tables, and new failure modes unneeded for a 5-stage deterministic state machine.
+- Advantages — Zero lockfile churn and zero new vulnerability findings.
+- Disadvantages — Polling latency up to `SIMULATOR_POLL_INTERVAL_MS` (default 2s).
+- Trade-offs — Lean, auditable implementation ready for Phase 6 MCP reuse.
+- Affected files — packages/commerce/src/lifecycle/, apps/server/src/index.ts, apps/server/src/orders.ts
+- Verification method — `npm.cmd run verify`, `npm.cmd run test:runtime`, and live `scripts/verify-order-lifecycle.ps1`.
+- Related decisions — DEC-009, DEC-045
+
+## DEC-061 · Database clock and frozen delivery schedule
+
+- Decision ID — DEC-061
+- Date — 2026-12-24
+- Agent — Codex
+- Development phase — 5C
+- Status — Accepted
+- Problem — A runtime SQL caller could advance other owners' orders early.
+- Context — The original privileged worker trusted its caller's time and three delays. Bounds alone allowed future dates and shorter delays.
+- Selected approach — Use statement_timestamp() for eligibility. Checkout saves the first deadline and three remaining delays on the order. Use only those delays for progression. Keep the validated legacy function signature.
+- Alternatives considered — Pass a server clock, enforce one global schedule, or replace the signature.
+- Why this approach was selected — Workers agree on when an existing order becomes due, even after configuration changes.
+- Why other approaches were rejected — Application time leaves the privileged operation unprotected. Changing the signature would break running workers.
+- Advantages — Bounded SKIP LOCKED batches retain ordered recovery. A local owner setting narrows selection.
+- Disadvantages — Extra immutable integer array per order. Earlier rows get default delays. Pin migration SQL to LF for reproducible checksums on Windows.
+- Trade-offs — An ownerless worker still needs global due-order access. Protect its linkable order IDs and keep SQL inaccessible to clients.
+- Affected files — 20261224000500_lifecycle_guards/migration.sql, schema.prisma, checkout/service.ts, lifecycle/simulator.ts, .gitattributes
+- Verification method — Hosted test:runtime held a future order despite a future caller clock, then advanced an overdue order using stored delays despite a past caller clock. K26 checked custom offsets.
+- Related decisions — DEC-056, DEC-057, DEC-058
+
+## DEC-062 · Bind purchase and cancellation history to real transitions
+
+- Decision ID — DEC-062
+- Date — 2026-12-24
+- Agent — Codex
+- Development phase — 5C
+- Status — Accepted
+- Problem — A valid-looking cancellation event could exist on an active order. Status changes could commit without history and new lines could be appended to receipts.
+- Context — The old insert policy checked the event shape and ownership without checking the actual resulting state. The service already wrote both in sequence.
+- Selected approach — Match the owner, state, timestamp, prior stage, sequence and reason via RLS. Seal order lines on first event. Require each transition's corresponding event through a deferred constraint trigger.
+- Alternatives considered — Only validate in Express or insert history in a second trigger.
+- Why this approach was selected — Deferred validation sees the completed transaction including the event written after the update.
+- Why other approaches were rejected — HTTP-only checks miss database writes. A second writer duplicates service and worker inserts.
+- Advantages — Missing or inconsistent history rolls back. No rewrite of prior snapshots.
+- Disadvantages — Additional indexed lookups per transition.
+- Trade-offs — The deferred ownerless worker check requires a tightly scoped definer function. Revoke direct execution and qualify all tables.
+- Affected files — 20261224000500_lifecycle_guards/migration.sql, scripts/runtime-checkout.mjs
+- Verification method — Hosted rollback probes denied unmatched and inconsistent events and late receipt lines. Missing events failed constraint checks. Both legal cancellation stages accepted.
+- Related decisions — DEC-051, DEC-052, DEC-054, DEC-055, DEC-057
+
+## DEC-063 · Consistent tracking reads and conditional cancellation
+
+- Decision ID — DEC-063
+- Date — 2026-12-24
+- Agent — Codex
+- Development phase — 5C
+- Status — Accepted
+- Problem — A worker can commit between separate Prisma queries for an order and its event list.
+- Context — The owner advisory locks serialize user writes. A background worker uses row locks independently.
+- Selected approach — Use RepeatableRead for tracking, canonical UUIDs for lifecycle lookups and replay, and ReadCommitted with conditional updates and one retry for cancellation.
+- Alternatives considered — Lock rows on every read or leave tracking at ReadCommitted.
+- Why this approach was selected — A single snapshot keeps status and timeline consistent while writes can recheck the winning state.
+- Why other approaches were rejected — Update locks can hide rows through cancellation RLS. Independent reads can combine different commits.
+- Advantages — Consistent reads and preserved conflict handling.
+- Disadvantages — A reader can see the previous committed state until the next request.
+- Trade-offs — A snapshot gives consistency at one instant, without guaranteeing freshness at response time.
+- Affected files — checkout/transaction.ts, lifecycle/service.ts, tests/order-lifecycle.test.ts
+- Verification method — Check isolation selection, authenticated cookie mocks, concurrent live cancellations, late cancellation denial and five-event history.
+- Related decisions — DEC-054, DEC-055, DEC-059
+
+## DEC-064 · Bind before polling and drain one generation at a time
+
+- Decision ID — DEC-064
+- Date — 2026-12-24
+- Agent — Codex
+- Development phase — 5C
+- Status — Accepted
+- Problem — A failed bind could announce listening and start a worker. Shutdown could continue catch-up or leave duplicate timers on restart.
+- Context — Express 5 also invokes a supplied listen callback for errors. An in-flight poll can outlive stop().
+- Selected approach — Start on the listening event only. Report allowlisted failures with stage and PID. Invalidate prior generations, stop new passes and drain HTTP and worker before disconnecting.
+- Alternatives considered — Generic catch-all or force exit.
+- Why this approach was selected — The bound server owns its worker and logs distinguish failures without disclosing raw errors.
+- Why other approaches were rejected — Generic output hid the cause and force exit interrupts requests.
+- Advantages — Observable bind errors and bounded HTTP drain.
+- Disadvantages — Graceful shutdown still waits for in-flight database work.
+- Trade-offs — Keep retrying background failures with sanitized logs. There is no external supervisor in this phase.
+- Affected files — apps/server/src/index.ts, apps/server/src/runtime.ts, lifecycle/simulator.ts, scripts/verify-order-lifecycle.ps1
+- Verification method — Occupied-port subprocess, sanitization, stop during batch, restart and timer checks in tests/lifecycle-review.test.ts. Live two-process recovery in scripts/verify-lifecycle-restart.mjs.
+- Related decisions — DEC-056, DEC-060
+
+## DEC-065 · UTC instants and India customer display
+
+- Decision ID — DEC-065
+- Date — 2026-12-24
+- Agent — Codex
+- Development phase — 5C
+- Status — Accepted
+- Problem — Local clock strings can shift deadlines and even change the calendar date.
+- Context — The hosted database uses UTC and the application maps absolute times to timestamptz(3).
+- Selected approach — Keep ISO 8601 UTC wire values and epoch arithmetic. Use Intl.DateTimeFormat with Asia/Kolkata for future customer interfaces and chat. Use each restaurant's IANA timezone for local hours and recommendations.
+- Alternatives considered — Numeric offsets, machine timezone or changing the database timezone.
+- Why this approach was selected — IANA rules handle local calendar boundaries independently of server location.
+- Why other approaches were rejected — Manual offsets and server defaults are fragile and stored instants need no conversion.
+- Advantages — Expiry and simulation remain comparable across machines.
+- Disadvantages — Future rendering code must choose the right display context.
+- Trade-offs — A display helper formats instants only. Parsing business hours remains future work.
+- Affected files — packages/shared/src/time.ts, ARCHITECTURE.md, docs/FLOW.md
+- Verification method — Hosted column and Prisma inspection, IST midnight and equivalent instant expiry regressions. No live Supabase expiry claim.
+- Related decisions — DEC-056, DEC-061

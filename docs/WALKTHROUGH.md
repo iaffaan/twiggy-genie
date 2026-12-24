@@ -82,3 +82,25 @@ The owner used a Bengaluru vegetarian evaluation profile excluding peanuts, with
 6. **Additional approval.** A total above ₹2,000 requires a separate decision about that exact amount. Repeating the first request cannot complete this step. A trusted registered session must verify the account again.
 7. **Idempotency.** If the network loses a successful response, retrying with the same key and request returns the stored result. Without a key, adding a serving again can mean another serving. Supply the original expectedVersion for that retry.
 8. **Concurrent requests.** The database makes requests for the same owner wait in a consistent order. The next request sees the first one's committed changes. Unique purchase references also prevent two orders for one preview or cart version.
+
+## Phase 5C · Order lifecycle, tracking, cancellation and simulator walkthrough
+
+- **How an order progresses**: Every newly placed order starts at `PLACED`, then moves automatically through `ACCEPTED` (+15s), `PREPARING` (+30s), `OUT_FOR_DELIVERY` (+60s), and `DELIVERED` (+90s). Your customer-facing `etaMinutes` stays untouched — `simulationAccelerated: true` makes clear that the accelerated demo clock is separate. You can cancel only while `PLACED` or `ACCEPTED`.
+- **Why a state machine is used**: Think of it like a one-way turnstile. It makes impossible jumps (`PLACED → DELIVERED`), backward steps (`DELIVERED → PLACED`), and late cancellations (`PREPARING → CANCELLED`) fail cleanly in **both** TypeScript and PostgreSQL triggers/constraints.
+- **Why in-memory timers alone are insufficient**: A `setTimeout` disappears the instant a server crashes or restarts, and two server replicas would both fire timers for the same order. Storing `nextStatus` and `nextTransitionAt` in PostgreSQL keeps the schedule durable across restarts and machines.
+- **How duplicate transitions are prevented**: The simulator locks each batch with `FOR UPDATE SKIP LOCKED` so concurrent workers take different rows. On top of that, `order_events` enforces both `PRIMARY KEY (orderId, status)` and `UNIQUE (orderId, sequence)`, so a duplicate stage can never commit twice.
+- **How cancellation races are resolved**: If you press Cancel at the exact millisecond the simulator starts `PREPARING`, PostgreSQL lets one update win cleanly. If `PREPARING` wins, cancellation returns `409 ORDER_NOT_CANCELLABLE`. If Cancel wins, `nextTransitionAt` is cleared so the simulator never touches the order again.
+- **How the simulator survives server restarts**: On startup, the API runs an immediate catch-up tick against `orders_pending_transition_idx`. If a server was offline for two minutes, each overdue stage (`ACCEPTED`, `PREPARING`, `OUT_FOR_DELIVERY`, `DELIVERED`) is recorded in exact chronological order — no stage is ever skipped.
+- **How future MCP tools will reuse these services**: In Phase 6, `track_order` will call `OrderLifecycleService.trackOrder` and `cancel_order` will call `OrderLifecycleService.cancelOrder` directly — exact same code, permissions, and safety rules as REST.
+
+### What the independent review changed · Codex
+
+1. Checkout records when the first step is due and the time between later steps. PostgreSQL checks its own clock. A caller cannot make tomorrow's deadline eligible today by submitting a later clock.
+2. Cancelling and recording the reason happen together. A cancellation event must describe the actual order change. If the event is missing, PostgreSQL rolls the change back. The first checkout event also closes the list of purchased items.
+3. Tracking reads one consistent view of the order and its timeline. A poll that completes while you read becomes visible on the next request. The purchase receipt continues to describe what was bought.
+4. UTC timestamps travel through the API. Future customer displays, tracking and assistant responses use India Standard Time via Asia/Kolkata. Opening hours will use the restaurant's local timezone.
+5. On a busy port, check the stage, PID and port in the sanitized startup error. Reuse a healthy server or select a free port. Only a successful bind starts polling.
+
+The owner independently ran 246 passing tests and exercised the evaluation lifecycle on port 4000, including cancellation races, foreign access denial, delivery, receipt and history. Codex separately verified restart recovery by keeping one synthetic order locked while its backend was down and checking that only the replacement advanced it. See [the separate test records](TESTING.md). Live registered-cookie tracking and cancellation remain unverified.
+
+During the `P5C-002` final audit, Google Antigravity independently re-verified the entire Phase 5C implementation, confirmed no interrupted or incomplete work remained, added the requirement traceability matrix in [ORDER_LIFECYCLE.md](ORDER_LIFECYCLE.md), and passed all `254` automated tests, builds, catalogue parity, migration checksums, and runtime isolation checks before publishing the Phase 5C checkpoint.

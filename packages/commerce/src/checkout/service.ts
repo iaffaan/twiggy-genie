@@ -14,6 +14,13 @@ import { CartError } from "../cart/validation.js";
 import { makeTxAdapter } from "../cart/repository.js";
 import { snapshot, conflict, display } from "./preview.js";
 import { locked, replay, digest, seconds, type Tx } from "./transaction.js";
+import {
+  stageDeltas,
+  initialTransitionAt,
+  readSimulatorSchedule,
+  validateSimulatorSchedule,
+  type SimulatorSchedule,
+} from "../lifecycle/simulator.js";
 
 const secret = () => randomBytes(32).toString("base64url");
 function invalid(): never {
@@ -40,7 +47,17 @@ export function checkout({
   policy = baseline,
   ttl = seconds("CHECKOUT_TTL_SECONDS", 300),
   run = locked,
-}: { clock?: () => Date; policy?: Policy; ttl?: number; run?: typeof locked } = {}) {
+  schedule,
+}: {
+  clock?: () => Date;
+  policy?: Policy;
+  ttl?: number;
+  run?: typeof locked;
+  schedule?: SimulatorSchedule;
+} = {}) {
+  const activeSchedule = schedule
+    ? validateSimulatorSchedule(schedule)
+    : readSimulatorSchedule(process.env);
   async function resolve(tx: Tx, who: Identity, token: string) {
     const p = await tx.orderPreview.findUnique({ where: { digest: digest(token), owner: who.id } });
     if (!p) invalid();
@@ -177,6 +194,7 @@ export function checkout({
               state.cart.version,
               state.address,
               receipt,
+              activeSchedule,
             );
             const cart = makeTxAdapter(tx);
             if ((await cart.deleteAllItems(state.cart.id)) !== receipt.items.length)
@@ -214,7 +232,7 @@ export function checkout({
           deliveryFee: row.fee,
           total: row.total,
           etaMinutes: row.eta,
-          status: row.status,
+          status: "PLACED",
           placedAt: row.placed.toISOString(),
         });
       });
@@ -229,9 +247,11 @@ async function purchase(
   version: number,
   address: Awaited<ReturnType<typeof snapshot>>["address"],
   receipt: Receipt,
+  schedule: SimulatorSchedule,
 ) {
   const { orderId, restaurant, total, subtotal, deliveryFee, etaMinutes, items } = receipt;
   const placed = new Date(receipt.placedAt);
+  const delays = stageDeltas(schedule);
   await tx.order.create({
     data: {
       id: orderId,
@@ -246,7 +266,16 @@ async function purchase(
       total,
       eta: etaMinutes,
       placed,
+      updatedAt: placed,
       status: "PLACED",
+      nextStatus: "ACCEPTED",
+      nextTransitionAt: initialTransitionAt(placed, schedule),
+      simulationAccelerated: true,
+      stageSeconds: [
+        delays.acceptedToPreparingSec,
+        delays.preparingToOutSec,
+        delays.outToDeliveredSec,
+      ],
     },
   });
   await tx.orderItem.createMany({

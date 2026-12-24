@@ -1,0 +1,2 @@
+# Preserve the exact SQL bytes used for hosted Prisma migration checksums.
+packages/database/prisma/migrations/*/migration.sql text eol=lf

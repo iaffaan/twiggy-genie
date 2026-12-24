@@ -27,6 +27,7 @@ import {
 } from "./policy.js";
 export * from "./policy.js";
 export * from "./cart/index.js";
+export * from "./lifecycle/index.js";
 export type { Reader, Candidate } from "./repository.js";
 export type Resource = "restaurants" | "restaurant" | "menu" | "dishes" | "dish" | "cuisines";
 export class SearchError extends Error {

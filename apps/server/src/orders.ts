@@ -1,12 +1,22 @@
 import { Router, type RequestHandler, type Response } from "express";
 import { rateLimit } from "express-rate-limit";
-import { CartError, checkout } from "@twiggy/commerce";
+import {
+  CartError,
+  checkout,
+  createOrderLifecycleService,
+  type OrderLifecycleService,
+} from "@twiggy/commerce";
 import { reauthenticationInput, identitySchema } from "@twiggy/shared";
 import { authenticate, type Services } from "./auth/routes.js";
 import { provider } from "./auth/provider.js";
 import type { Config } from "./config/env.js";
 
-export function orderRoutes(config: Config, services?: Services, orders = checkout()) {
+export function orderRoutes(
+  config: Config,
+  services?: Services,
+  orders = checkout(),
+  lifecycle: OrderLifecycleService = createOrderLifecycleService(),
+) {
   const routes = Router();
   const user = (res: Response) => identitySchema.parse(res.locals.user);
   const protect = authenticate(services, true);
@@ -16,10 +26,10 @@ export function orderRoutes(config: Config, services?: Services, orders = checko
     next();
   });
   const safe =
-    (handle: RequestHandler): RequestHandler =>
+    (handle: RequestHandler, allowQuery = false): RequestHandler =>
     async (req, res, next) => {
       try {
-        if (Object.keys(req.query).length)
+        if (!allowQuery && Object.keys(req.query).length)
           throw new CartError(400, "INVALID_REQUEST", "No query parameters allowed.");
         await handle(req, res, next);
       } catch (e) {
@@ -28,6 +38,13 @@ export function orderRoutes(config: Config, services?: Services, orders = checko
       }
     };
 
+  routes.get(
+    "/orders",
+    protect,
+    safe(async (req, res) => {
+      res.json(await lifecycle.listOrders(user(res), req.query));
+    }, true),
+  );
   routes.post(
     "/orders/preview",
     protect,
@@ -86,6 +103,27 @@ export function orderRoutes(config: Config, services?: Services, orders = checko
     protect,
     safe(async (req, res) => {
       res.json(await orders.place(user(res), req.body, req.get("Idempotency-Key")));
+    }),
+  );
+  routes.get(
+    "/orders/:orderId/tracking",
+    protect,
+    safe(async (req, res) => {
+      res.json(await lifecycle.trackOrder(user(res), req.params.orderId));
+    }),
+  );
+  routes.post(
+    "/orders/:orderId/cancel",
+    protect,
+    safe(async (req, res) => {
+      res.json(
+        await lifecycle.cancelOrder(
+          user(res),
+          req.params.orderId,
+          req.body === undefined ? {} : req.body,
+          req.get("Idempotency-Key"),
+        ),
+      );
     }),
   );
   routes.get(

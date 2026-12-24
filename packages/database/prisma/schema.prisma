@@ -167,6 +167,12 @@ enum OrderStatus {
   CANCELLED
 }
 
+enum OrderTransitionSource {
+  checkout
+  simulator
+  user
+}
+
 model OrderPreview {
   id          String    @id @db.Uuid
   owner       String    @db.Uuid
@@ -204,14 +210,26 @@ model Order {
   fee        Int
   total      Int
   eta        Int
-  placed     DateTime     @db.Timestamptz(3)
-  status     OrderStatus  @default(PLACED)
-  items      OrderItem[]
-  events     OrderEvent[]
+  placed                DateTime     @db.Timestamptz(3)
+  updatedAt             DateTime     @default(now()) @db.Timestamptz(3)
+  acceptedAt            DateTime?    @db.Timestamptz(3)
+  preparingAt           DateTime?    @db.Timestamptz(3)
+  outForDeliveryAt      DateTime?    @db.Timestamptz(3)
+  deliveredAt           DateTime?    @db.Timestamptz(3)
+  cancelledAt           DateTime?    @db.Timestamptz(3)
+  cancellationReason    String?
+  status                OrderStatus  @default(PLACED)
+  nextStatus            OrderStatus?
+  nextTransitionAt      DateTime?    @db.Timestamptz(3)
+  simulationAccelerated Boolean      @default(true)
+  stageSeconds          Int[]        @default([15, 30, 30])
+  items                 OrderItem[]
+  events                OrderEvent[]
 
   @@unique([cartId, version])
   @@unique([previewId, owner, cartId, version, total])
   @@index([owner, placed])
+  @@index([owner, placed(sort: Desc), id(sort: Desc)])
   @@map("orders")
 }
 
@@ -229,12 +247,18 @@ model OrderItem {
 }
 
 model OrderEvent {
-  orderId String      @db.Uuid
-  order   Order       @relation(fields: [orderId], references: [id], onUpdate: Restrict)
-  status  OrderStatus @default(PLACED)
-  created DateTime    @db.Timestamptz(3)
+  orderId        String                @db.Uuid
+  order          Order                 @relation(fields: [orderId], references: [id], onUpdate: Restrict)
+  status         OrderStatus           @default(PLACED)
+  created        DateTime              @db.Timestamptz(3)
+  eventId        String                @unique @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sequence       Int                   @default(1)
+  previousStatus OrderStatus?
+  source         OrderTransitionSource @default(checkout)
+  reason         String?
 
   @@id([orderId, status])
+  @@unique([orderId, sequence])
   @@map("order_events")
 }
 

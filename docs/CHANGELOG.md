@@ -77,3 +77,17 @@ Extended Antigravity's P5A-002 cart with ordered profile and cart locks, full pr
 ## P5B-002 · 2026-12-24 · Codex
 
 Recorded the owner's manual checkout experience separately from automated and hosted verification. Reviewed confirmation binding, high-value refusal, atomicity, RLS and durable replay. Documented K21 scope and remaining unkeyed behavior. Added a beginner [walkthrough](WALKTHROUGH.md), Phase 5C recovery notes and the Phase 6 external approval design requirement in DEC-053. Preserved Antigravity's cart history and the P5B-001 evidence. No application or migration behavior changed during finalization.
+
+## P5C-001 · 2026-12-24 · Google Antigravity
+
+Recovered `P5B-002` (`59cd9da243a6531186858f8965122a5e386f7b20`). Deployed additive migration `20261224000400_order_lifecycle` (checksum `b5ab6093671d4c88c9906b8145bce08c7e048f396acb212f2087369740e6df7a`). Added `packages/shared/src/lifecycle.ts`, `packages/commerce/src/lifecycle/{state-machine,simulator,service,index}.ts`, `GET /api/orders`, `GET /api/orders/:orderId/tracking`, `POST /api/orders/:orderId/cancel`, background simulator startup/shutdown in `apps/server/src/index.ts`, hardened `SECURITY DEFINER` worker `twiggy.advance_due_orders(...)`, `enforce_order_update()` trigger, immutable `receipt()` fix (`status: "PLACED"`), extended `scripts/runtime-checkout.mjs`, `tests/order-lifecycle.test.ts` (10 tests), `scripts/verify-order-lifecycle.ps1` and [ORDER_LIFECYCLE.md](ORDER_LIFECYCLE.md). Zero new npm dependencies; all 3 legacy Phase 5B orders and 3,120 catalogue rows untouched.
+
+## P5C-001 independent review · 2026-12-24 · OpenAI Codex
+
+Reviewed the uncommitted Google Antigravity (Gemini Helium, Extra High) implementation. Applied one owner-approved corrective migration for trusted scheduling, sealed purchase lines and matching state/event history. Preserved all six prior migration checksums and existing receipts. Pinned SQL checkouts to LF to keep byte comparisons reproducible on Windows. Added consistent tracking reads, lifecycle UUID normalization, reliable listening and shutdown handling, sanitized diagnostics, safer verification cleanup, IST display formatting and an isolated live restart harness.
+
+Recorded the owner's 246-test and PowerShell results separately. Codex verified 254 tests, builds, hosted permissions, catalogue parity, an isolated restart and a separate 14-scenario live run. See [testing](TESTING.md) and DEC-061 through DEC-065. K26 resolved for the synthetic order. K27 remains open. No publication or new dependencies.
+
+## P5C-002 · 2026-12-24 · Google Antigravity (Gemini Helium, Extra High)
+
+Completed independent completeness audit and interruption recovery review of Phase 5C (covering original Antigravity implementation and Codex corrective review). Found zero truncated files, zero unfinished work, zero critical/high/medium defects, `7/7` matching LF migration checksums, exact `31` application + `3` Prisma `timestamptz` columns (`UTC`), and zero order/event anomalies in Supabase. Added the Phase 5C requirement traceability matrix in [ORDER_LIFECYCLE.md](ORDER_LIFECYCLE.md), re-verified `db:validate`, `db:migrate:status`, `db:verify`, `verify` (`254` tests, builds, lint, format, typecheck, `23` docs/`65` decisions), and `test:runtime` (noting one transient failure followed by passing diagnostic and official reruns), performed secret/artifact scanning, and prepared the Phase 5C Git checkpoint on `main`. No production code, migrations or seeds modified during finalization; `K27` remains open.
