@@ -42,6 +42,14 @@ function bearer(req: Request) {
   if (req.headersDistinct.authorization?.length !== 1) return undefined;
   return /^Bearer ([A-Za-z0-9._-]{1,8192})$/i.exec(req.headers.authorization ?? "")?.[1];
 }
+// The remote transport accepts only opaque evaluation bearers. Never fall back to cookies or JWTs.
+export async function evaluationIdentity(req: Request, repo: Store = store) {
+  const token = bearer(req);
+  if (!token || !opaque.test(token)) return null;
+  const identity = await repo.evaluation(digest(token));
+  return identity?.kind === "evaluation" ? identity : null;
+}
+
 export function authenticate(
   { auth, repo }: Services = defaults,
   allowCookie = false,
@@ -56,7 +64,7 @@ export function authenticate(
     if (!token) return unauthorized(res);
     let user: Identity | null = null;
     if (opaque.test(token) && req.headers.authorization !== undefined)
-      user = await repo.evaluation(digest(token));
+      user = await evaluationIdentity(req, repo);
     else if (jwt.test(token)) {
       const subject = await auth.verify(token);
       if (subject) user = await repo.registered(subject);

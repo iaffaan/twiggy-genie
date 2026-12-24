@@ -542,3 +542,56 @@ Rollback probes in `scripts/runtime-checkout.mjs` verifyCheckout and verifyCance
 ## P5C-002 final completeness audit · Google Antigravity · 2026-12-24
 
 Re-verified every Phase 5C entry point and call chain directly against source files (`apps/server/src/index.ts`, `runtime.ts`, `app.ts`, `orders.ts`, `packages/shared/src/lifecycle.ts`, `time.ts`, `packages/commerce/src/lifecycle/{state-machine,simulator,service,index}.ts`, `packages/commerce/src/checkout/service.ts`, `transaction.ts`) and both SQL migrations (`20261224000400_order_lifecycle`, `20261224000500_lifecycle_guards`). Confirmed zero broken exports, zero missing route registrations, zero unintegrated corrective paths, and exact `order_items` sealing before `order_events` creation inside `purchase()`. Confirmed `listOrders` is already serialized against same-owner inserts by advisory locks `1` and `2` in `locked()` with immutable `order_items`. No production files modified during `P5C-002`.
+
+## Phase 6A session · OpenAI Codex · 2026-12-24
+
+The Express application now serves [stateless MCP](MCP.md). Authentication runs before parsing a protocol body. The REST parser and cookie CORS configuration stay on the existing paths. This session added the factory, HTTP adapter, SDK dependencies, restricted evaluation resolution, optional Host/Origin settings, client verification and tests. No service or migration changed.
+
+```mermaid
+sequenceDiagram
+  participant C as Official client
+  participant E as Express /mcp
+  participant A as Evaluation store
+  participant S as SDK server per exchange
+  loop Each HTTP exchange
+    C->>E: POST with bearer and protocol metadata
+    E->>E: Validate Host, Origin, query and limits
+    E->>A: Resolve digest, expiry, revocation and active owner
+    alt Missing or unusable credential
+      E-->>C: 401 Bearer
+    else Authorized
+      E->>E: Check media, parse bounded JSON, freeze owner context
+      E->>S: createMcpHandler and toNodeHandler
+      alt 2025 initialize or notification
+        S-->>C: Negotiation or 202 acknowledgment
+      else 2026 server/discover
+        S-->>C: Modern capabilities
+      else tools/list
+        S-->>C: Empty tools
+      end
+      E->>E: Close exchange, abort signal, clear timer and release slot
+    end
+  end
+```
+
+Paths relative to apps/server/src unless marked.
+
+| File and function | Purpose and inputs | Output | Caller and calls | Effects | Failure handling |
+| --- | --- | --- | --- | --- | --- |
+| index.ts entry and runtime.ts startServer | Environment and optional worker | Server and shutdown handle | Entry loads local environment then parseEnv, createApp, listen | Starts simulator on listening only | Existing sanitized startup diagnostics |
+| config/env.ts parseEnv | Validate optional comma-separated authorities and origins | Config | startServer calls Zod | No private values go to the web | Invalid config stops startup |
+| app.ts createApp | Config, version and optional test services | Express app | startServer installs helmet, app.all and mcpEndpoint before REST middleware | Logs method, status and duration | Scoped MCP errors stay separate from REST |
+| mcp/http.ts mcpEndpoint and boundary | Config, server version and repository | Express middleware chain | createApp calls boundary, rateLimit and cors | Host and Origin checks, no-store, preflight handling | Invalid authority or origin 403, query 400, flooding 429 |
+| auth/routes.ts evaluationIdentity and auth/store.ts evaluation | Request and restricted store | Verified evaluation identity or null | processRequest and REST authenticate use bearer, opaque, digest, tokenContext, usable, owner and eligible | Transaction-local digest and owner on each check | Null maps to 401, unexpected failures reach sanitized error handling |
+| mcp/http.ts processRequest | Validated peer and bearer | HTTP result or empty acknowledgment | Invokes evaluationIdentity, express.json, createMcpHandler, toNodeHandler and handler.fetch | Creates UUID and AbortController. Captures only frozen owner and bound profile loader. Strips auth and cookie headers before SDK dispatch | Rejects bad media, invalid batch, busy or expired exchange. On close signals abort. Finally closes handler and releases capacity |
+| mcp/server.ts createMcpServer | Version, immutable RequestContext, optional fixture registrar | New McpServer | Factory passed to SDK. Calls registrars for implemented names only | SDK owns initialization, negotiation, dispatch and discovery. No production tool registrations | SDK handles unsupported RPC and schema errors |
+| mcp/server.ts toolResult and toolFailure | Public validated object and text or domain error | Structured success or text error code | Isolated tests and future registrars | No logging or writes | Unknown exceptions yield INTERNAL_ERROR |
+| mcp/http.ts reject and failure | Status and safe message or caught error | JSON-RPC error envelope | Boundary, processRequest and router | Stops dispatch | Hides unexpected details and destroys already-started failed responses |
+| runtime.ts shutdown and drain | SIGINT or SIGTERM | Shared closing promise | Closes listener, stops worker, then disconnects database | Existing HTTP grace timer closes lingering connections, triggering request abort | Shutdown failures remain sanitized |
+| scripts/verify-mcp.mjs issue, connect, list, denied, revoke | Operator-selected loopback port | Timings and pass/failure exit status | npm run test:mcp calls api, Client.connect, client.listTools and logout | Creates two expiring evaluation users. Closes clients and revokes credentials | Stage-only diagnostics and cleanup in finally |
+
+SDK 2025 exchanges use the stateless Streamable HTTP fallback, including request-scoped SSE. Modern requests negotiate via server/discover and validate mirrored headers. No session state authorizes the next exchange. See [the verification record](TESTING.md).
+
+## P6A-002 independent audit · Google Antigravity · 2026-12-24
+
+Verified every Phase 6A call path directly against source (`apps/server/src/app.ts`, `auth/routes.ts`, `auth/store.ts`, `auth/tokens.ts`, `config/env.ts`, `mcp/http.ts`, `mcp/server.ts`, `scripts/verify-mcp.mjs`, `tests/mcp.test.ts`). Confirmed single `evaluationIdentity` lookup per `/mcp` request; `store.evaluation(hash)` executes `6` sequential PostgreSQL round trips (`BEGIN`, `set_config(digest)`, `evaluation_tokens` select, `set_config(owner)`, `users` select, `COMMIT`), explaining the `~1.1–1.4 s` warm latency against Frankfurt RTT (`DEC-071`). Confirmed `headersDistinct` checks, `inflate: false`, credential header stripping before `handler.fetch`, `maxSubscriptions: 0`, and empty production `registry`. No production files modified during `P6A-002`.

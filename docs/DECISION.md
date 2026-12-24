@@ -1301,3 +1301,123 @@ Append every meaningful technology, library choice or installation, algorithm, a
 - Affected files — packages/shared/src/time.ts, ARCHITECTURE.md, docs/FLOW.md
 - Verification method — Hosted column and Prisma inspection, IST midnight and equivalent instant expiry regressions. No live Supabase expiry claim.
 - Related decisions — DEC-056, DEC-061
+
+## DEC-066 · Use official stable MCP v2 packages
+
+- Decision ID — DEC-066
+- Date — 2026-12-24
+- Agent — OpenAI Codex
+- Development phase — 6A
+- Status — Accepted
+- Problem — The contract needs a real remote server and client compatible with existing TypeScript and Zod.
+- Context — Checked the official SDK guides, HTTP specifications and npm latest tags before installation. Node 22.23.2 and Zod 4.6.7 meet Node >=20 and Zod ^4.2.0.
+- Selected approach — Pin server 2.6.0 for protocol and registration, node 2.1.3 for Node request and response bridging, and dev-only client 2.6.0 for live and automated checks. Installation added 11 packages including transitives.
+- Alternatives considered — Monolithic v1, custom protocol, extra Express SDK wrapper.
+- Why this approach was selected — v2 supports current discovery and the existing initialization handshake. Node adapter peers with server ^2.6.0.
+- Why other approaches were rejected — v1 needs separate modern support. Handwritten protocol would duplicate SDK validation. Express is already configured.
+- Advantages — One root lockfile and no unrelated upgrades.
+- Disadvantages — More transitive packages to monitor.
+- Trade-offs and security implications — Pin reviewed versions, keep client out of production dependencies and review protocol changes on upgrades.
+- Affected files — apps/server/package.json, package.json, package-lock.json, docs/MCP.md
+- Verification method — npm ls, server build and official client connections in both eras. See docs/MCP.md for sources.
+- Related decisions — DEC-060
+
+## DEC-067 · Stateless Streamable HTTP in Express
+
+- Decision ID — DEC-067
+- Date — 2026-12-24
+- Agent — OpenAI Codex
+- Development phase — 6A
+- Status — Accepted
+- Problem — Clients span two protocol eras and may make concurrent requests.
+- Context — No subscriptions or cross-request server state are needed in 6A.
+- Selected approach — Use createMcpHandler and toNodeHandler on /mcp. Support modern 2026-07-28 and 2025-11-25, 2025-06-18 and 2025-03-26. Share one server factory, create a fresh instance per exchange.
+- Alternatives considered — Separate process, session map, legacy SSE-only endpoint.
+- Why this approach was selected — Uses the same port, lifecycle and trusted application services. Official SDK handles framing and negotiation.
+- Why other approaches were rejected — Shared sessions introduce cleanup and identity binding risks. A second process duplicates infrastructure.
+- Advantages — Independent clients and deterministic teardown.
+- Disadvantages — Cannot prove a previous initialize or offer long-lived session operations.
+- Trade-offs and security implications — Reauthenticate every message. Cap March batches, deny later batches, disable subscriptions and signal abort on disconnect.
+- Affected files — apps/server/src/app.ts, apps/server/src/mcp/http.ts, apps/server/src/mcp/server.ts
+- Verification method — Official HTTP clients, raw negotiation and modern mismatch tests, disconnect and shutdown regressions.
+- Related decisions — DEC-064, DEC-066
+
+## DEC-068 · Separate evaluation bearer authentication at the MCP boundary
+
+- Decision ID — DEC-068
+- Date — 2026-12-24
+- Agent — OpenAI Codex
+- Development phase — 6A
+- Status — Accepted
+- Problem — The REST adapter supports cookies and general registered JWTs with different intended use.
+- Context — The organizer endpoint issues evaluation credentials. No registered MCP audience contract exists.
+- Selected approach — Share evaluationIdentity with REST. Reject query parameters, cookies as credentials and JWTs. Check exact Host and any supplied Origin, cap work, and freeze identity in a request closure.
+- Alternatives considered — Cookie fallback, arbitrary registered tokens, trusting host or session metadata.
+- Why this approach was selected — Preserves hashed storage, active owner checks, revocation, transaction-local ownership and RLS.
+- Why other approaches were rejected — A client-supplied subject or reused mutable context could cross owner boundaries. REST verification alone gives no MCP delegation.
+- Advantages — Existing evaluation endpoint unchanged. No profile cache.
+- Disadvantages — Additional authenticated database round trips. Registered access deferred.
+- Trade-offs and security implications — A trusted proxy and deployment-specific host and origin configuration are required. Keep raw credentials out of SDK context and logs.
+- Affected files — apps/server/src/auth/routes.ts, apps/server/src/config/env.ts, apps/server/src/mcp/http.ts, .env.example
+- Verification method — Distinct live identities and revocation isolation, cookie refusal, cross-user fixture and hosted runtime checks.
+- Related decisions — DEC-053, DEC-067
+
+## DEC-069 · Empty discovery and typed registration boundary
+
+- Decision ID — DEC-069
+- Date — 2026-12-24
+- Agent — OpenAI Codex
+- Development phase — 6A
+- Status — Accepted
+- Problem — Hosts need accurate discovery before any commerce tools exist.
+- Context — The eight required names and existing commerce services are fixed. Real commerce adapters belong to 6B.
+- Selected approach — Use an empty typed registrar map. Advertise static tools capability. Inject strict Zod fixture registrars only in tests. Keep typed structured output and safe error helpers alongside the factory.
+- Alternatives considered — Stub business tools, public probe or direct database access.
+- Why this approach was selected — Empty discovery works with both official client modes while preserving the exact future surface.
+- Why other approaches were rejected — Stubs mislead clients and bypassing services loses safety checks.
+- Advantages — Tool registration and isolation can be exercised without order writes.
+- Disadvantages — No business tools callable in this phase.
+- Trade-offs and security implications — Future adapters must use fresh profile reads, validated projections and safe codes. Do not expose descriptions or credentials.
+- Affected files — apps/server/src/mcp/server.ts, tests/mcp.test.ts, docs/MCP.md
+- Verification method — Production tools/list empty, unregistered call fails, simultaneous strict fixture calls return only their respective identities.
+- Related decisions — DEC-053, DEC-068
+
+## DEC-070 · External approval pairing proposal and multi-turn mapping
+
+- Decision ID — DEC-070
+- Date — 2026-12-24
+- Agent — OpenAI Codex
+- Development phase — 6A
+- Status — Proposed
+- Problem — An external assistant needs safe high-value completion and edits within eight names.
+- Context — DEC-053 requires additional trusted interaction strictly above INR 2,000. Current registered-only verification is insufficient for evaluation owners.
+- Selected approach — Propose a paired trusted browser with independent user verification, server-bound challenge, original deadline and single consumption. Express cart edits as action variants of add_to_cart.
+- Alternatives considered — New cart tools, model Boolean, repeated confirmation, transferable approval links.
+- Why this approach was selected — Keeps the required names and separates ordinary host assertion from independently verifiable human action.
+- Why other approaches were rejected — A bearer or URL alone cannot prove fresh human presence. Extra public names change the surface.
+- Advantages — Keeps current fail-closed behavior and defines a path for consenting external users.
+- Disadvantages — Requires trusted enrollment, review and future positive integration testing.
+- Trade-offs and security implications — No model-visible proof or evaluator bypass. Temporary users need secure pairing and a separately reviewed ownership binding.
+- Affected files — docs/MCP.md, docs/DEVELOPMENT_PLAN.md, docs/SECURITY.md
+- Verification method — Design reviewed against checkout and cart signatures. No approval implementation or live positive claim. See Phase 6B gates.
+- Related decisions — DEC-049, DEC-053, DEC-069
+
+## DEC-071 · Retain uncached evaluation lookup and interim Inspector v1 CLI evidence
+
+- Decision ID — DEC-071
+- Date — 2026-12-24
+- Agent — Google Antigravity (Model: Gemini Helium, Reasoning effort: Extra High)
+- Development phase — 6A
+- Status — Accepted
+- Problem — Live MCP requests take ~1.1–1.4 s warm (`~2.2–3.2 s` legacy connect), and Inspector `2.20.0` requires Node `^22.23.4 || ^24.22.1 || >=26.12.1` while local Node is `22.23.2`.
+- Context — Inspection of `store.evaluation(hash)` shows 6 sequential PostgreSQL round trips (`BEGIN`, `set_config` digest, `evaluation_tokens` select, `set_config` owner, `users` select, `COMMIT`) against ~178–252 ms Frankfurt pooler RTT. `@modelcontextprotocol/inspector@1.0.9` (`v1-latest`) supports Node `>=22.7.5` (deprecated, EOL `2027-01-01`).
+- Selected approach — Keep `store.evaluation(hash)` strictly uncached with zero credential/profile caching in Phase 6A, deferring any round-trip reduction until a dedicated reviewed RLS optimization. Verify Inspector compatibility using `@modelcontextprotocol/inspector@1.0.9 --cli` without altering global Node.js or bypassing engine checks, while leaving Inspector v2 (`2.20.0`) browser/CLI verification explicitly pending.
+- Alternatives considered — In-memory bearer/profile caching, globally upgrading Node.js, or running Inspector `2.20.0` with engine checks bypassed.
+- Why this approach was selected — Caching risks stale revocations and weakens immediate logout guarantees; changing global Node violates environment boundaries; Inspector `1.0.9` CLI verifies genuine third-party client interop legally today.
+- Why other approaches were rejected — Stale revoked tokens fail security boundaries; global runtime changes risk unrelated regressions; bypassing engines hides unsupported runtime issues.
+- Advantages — Preserves strict per-request revocation and honest compatibility evidence.
+- Disadvantages — Higher warm latency across remote Frankfurt round trips until optimized safely; Inspector v1 CLI is deprecated after `2027-01-01`.
+- Trade-offs and security implications — Correctness and revocation immediacy outweigh local demo latency. Phase 6B/12 can explore collapsing the RLS lookup into one single-trip read without introducing caching.
+- Affected files — docs/MCP.md, docs/TESTING.md, docs/KNOWN_ISSUES.md, docs/HANDOFF.md
+- Verification method — `npm.cmd run test:mcp -- 46162` and `npx.cmd --yes @modelcontextprotocol/inspector@1.0.9 --cli` (unauth exit `1`, auth exit `0` empty tools, token revoked).
+- Related decisions — DEC-066, DEC-068

@@ -1,0 +1,175 @@
+# Twiggy Genie MCP foundation · Phase 6A
+
+MCP (Model Context Protocol) gives a host a standard way to discover server capabilities and call typed tools. This endpoint currently advertises the tools capability with an **empty list**. There are no commerce, debug or administrative tools. No deployment or OAuth authorization server is included.
+
+## Implementation and sources
+
+The [official TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk) now uses split stable v2 packages. Registry metadata at selection showed [server 2.6.0](https://www.npmjs.com/package/@modelcontextprotocol/server/v/2.6.0), [Node adapter 2.1.3](https://www.npmjs.com/package/@modelcontextprotocol/node/v/2.1.3) and [client 2.6.0](https://www.npmjs.com/package/@modelcontextprotocol/client/v/2.6.0). All require Node >=20, the adapter peers with server ^2.6.0, and server/client depend on Zod ^4.2.0. Local Node 22.23.2, Zod 4.6.7, TypeScript 6.0.3 with Node types, ESM NodeNext and Express 5.3.0 are compatible. The client is a root development dependency. The existing Express app supplies its own middleware. The installer added 11 packages including transitives to the single root lockfile, with no existing version changes.
+
+Use the [SDK serving guide](https://ts.sdk.modelcontextprotocol.io/v2/serving/http), [2026 Streamable HTTP specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http), [2025 transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports), [March batching rules](https://modelcontextprotocol.io/specification/2025-03-26/basic) and [security guidance](https://modelcontextprotocol.io/specification/latest/basic/security_best_practices). The monolithic v1 SDK would require separate work for the modern envelope. Stateful subscriptions and old HTTP+SSE endpoints are unnecessary here.
+
+## Transport contract
+
+Express mounts `/mcp` on its existing listener, normally `http://localhost:4000/mcp`. A future public deployment must use HTTPS. Each exchange creates an SDK handler and fresh server. The SDK classifies the protocol, negotiates, dispatches and closes exchanges. No session ID, shared owner state, server-initiated stream or cross-request initialization record exists. Every message must authenticate independently. Clients should complete their era's handshake even though the stateless server cannot check prior exchanges.
+
+- **2025-03-26, 2025-06-18, 2025-11-25** use initialize, then notifications/initialized, then tools/list. An unsupported version proposed inside initialize receives the supported fallback. An unsupported protocol header fails. The client must check compatibility. March batches are bounded to eight messages. Missing version headers use SDK legacy compatibility. Later versions require one message. Responses can be request-scoped SSE frames. No separate SSE endpoint is needed.
+- **2026-07-28** uses server/discover and per-request metadata. Let the official client in auto mode generate protocol version, method and applicable name headers and matching body metadata. JSON replies are normal. Metadata is untrusted protocol data. It cannot identify a user.
+- Send POST with Content-Type application/json and Accept listing both application/json and text/event-stream. Accepted notifications return 202 with an empty body. Authenticated GET, DELETE and other unsupported verbs return 405. OPTIONS handles browser preflight only. These streams are unrelated to chat or future live tracking.
+
+### Example exchange
+
+First POST `/api/eval/token` with `{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":300}`. Expect only `{"token":"<opaque bearer>"}`. Keep the value in memory. A legacy client sends the following request.
+
+```http
+POST /mcp HTTP/1.1
+Host: localhost:4000
+Authorization: Bearer <temporary bearer>
+Content-Type: application/json
+Accept: application/json, text/event-stream
+
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"owner-check","version":"1.0"}}}
+```
+
+Repeat the authorization and media headers and add `MCP-Protocol-Version: 2025-11-25` on subsequent POSTs. Send `{"jsonrpc":"2.0","method":"notifications/initialized"}` followed in a separate request by `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`. Expect tools equal to an empty array. Revoke through authenticated POST `/api/auth/logout`.
+
+## Authentication and trust boundaries
+
+Only the existing hashed, expiring, revocable evaluation bearer is accepted. The server resolves an active identity via [evaluationIdentity](../apps/server/src/auth/routes.ts) and [store.evaluation](../apps/server/src/auth/store.ts). No cookie fallback, query credentials, JWT login, client identity, tool argument or session ID can confer authority. An isolated server closure receives a frozen identity and authentication kind, server-generated request ID, cancellation signal and lazy profile reader. The SDK request loses authorization and cookie headers. Future registered Genie clients require a reviewed delegation flow validating issuer, audience for this resource, expiry, subject, scopes and intended use. The hackathon bearer contract does not implement full [MCP OAuth authorization](https://modelcontextprotocol.io/specification/latest/basic/authorization). Registered browser REST authentication remains separate.
+
+Exact Host defaults are localhost, 127.0.0.1 and [::1] on the actual port. Set MCP_ALLOWED_HOSTS to comma-separated authorities for a trusted TLS gateway preserving Host. Configure MCP_ALLOWED_ORIGINS with exact scheme/host/port origins, replacing WEB_ORIGIN for this endpoint. Neither wildcard nor null origins are allowed. Native clients can omit Origin. Forwarded headers are not trusted. A proxy deployment needs an explicit edge rate policy since a shared proxy appears as a single peer. Keep local verification on a trusted machine and avoid publishing the development listener.
+
+The endpoint limits each peer to 240 requests per minute per process, 32 concurrent exchanges per app, a 45-second response deadline and 16 KiB uncompressed JSON. A disconnected caller aborts the context. A database operation already executing may run to its transaction timeout. Future mutators must check cancellation before starting work and use durable replay for uncertain outcomes. No identity or profile cache. Keep logs to request metadata, never tokens, input, raw exceptions or approval evidence. The SDK diagnostic logger is disabled here.
+
+| Failure | Server behavior |
+| --- | --- |
+| Host or Origin rejected, query present | 403 or 400 before dispatch |
+| Missing, invalid, expired, disabled or revoked bearer | 401 with Bearer challenge |
+| Excess peer traffic, active limit, deadline | 429, 503, 504 before headers or close a started stream |
+| Invalid JSON, malformed RPC | 400 with -32700 or -32600 |
+| Media type, Accept, size | 415, 406, 413 |
+| Unsupported protocol or conflicting modern metadata | 400, SDK negotiation details |
+| Unsupported method | -32601 inside legacy SSE or modern HTTP 404 JSON |
+| Unregistered tool | SDK error, no execution |
+| Unhandled authentication/storage error | Sanitized 500, no driver text |
+| Future tool validation or business rejection | SDK schema errors or isError with safe commerce code. Never return database details |
+
+## Tool registration and Phase 6B contract proposal
+
+[createMcpServer](../apps/server/src/mcp/server.ts) reserves eight registry keys. Production registers none. Registrars must use SDK registerTool with strict Zod object input, structured output, reviewed text and accurate annotations. Use toolResult for a validated, public projection. Catch known CartError and SearchError in handlers with toolFailure. Preserve codes such as PRICE_CHANGED, CONFIRMATION_EXPIRED and ORDER_NOT_CANCELLABLE. Unexpected failures return INTERNAL_ERROR. Exclude raw restaurant descriptions, street addresses, credentials and internal evidence. Treat user strings as data. The fixture registrar exists only inside tests.
+
+Every row requires the server-resolved owner. P means reload the current profile with context.loadProfile and fail closed if unavailable. I means supply the verified identity, letting the service check current state in its own transaction. Keys below are optional adapter inputs passed separately to existing replay-aware services. No internal REST calls or direct Prisma in tools.
+
+| Exact name | Service and authority | Required and optional inputs | Expected public output | Effect and safeguards |
+| --- | --- | --- | --- | --- |
+| search_restaurants | P, catalogue() with restaurants | None required. Optional cuisine, q, IDs, city, rating, price, maxTotal, spice, maxEta, maxDistance, diet, Jain, exclusions, availability, page, limit, sort | Restaurant items with matchingDishes, estimates and pagination | Read. Apply combined constraints to the same dish. q here matches restaurant names. For dish-name refinements use the dishes resource before grouping or selecting a menu. No confirmation or key |
+| get_menu | P, catalogue() with menu and ID | restaurantId, optional dish filters and paging | Restaurant header, eligible dish projections and pagination | Read. Preserve profile restrictions, mark closed items unavailable. No confirmation or key |
+| add_to_cart | P, createCartService() | Default add requires dishId. Optional quantity (default one), expectedVersion, diet, exclusions, maxTotal, key. Additional action-specific fields below | Fresh cart, totals, version and warnings | Mutates. Enforce one restaurant, quantities and food safety. Use stable key per intended edit. No purchase consent |
+| view_cart | P, getCart | None | Current items, live prices, fee, total, eligibility and warnings | Customer read, service can initialize an empty cart. No purchase consent or key |
+| preview_order | I, checkout().preview | Optional expectedCartVersion | Summary, confirmationId, expiry, cart version and high-value flag | Writes expiring preview, invalidates prior preview. Show exact summary and wait. Repeating can invalidate an earlier ID |
+| place_order | I, checkout().place | confirmationId, optional key | Frozen PLACED receipt, order ID, ETA, prices and timestamp | Mutates once. Explicit consent, freshness, revalidation and separate proof above INR 2,000. Replay same key on transport uncertainty |
+| track_order | I, createOrderLifecycleService().trackOrder | orderId | Current status, chronological timeline, ETA, schedule, cancellation eligibility and public snapshots | Read via consistent owner snapshot. Foreign 404. No confirmation or key |
+| cancel_order | I, cancelOrder | orderId, optional reason and key | Updated CANCELLED tracking history | Mutates. Require explicit cancellation intent. Only PLACED or ACCEPTED. Reuse key on retry, foreign 404, late conflict 409 |
+
+For multi-turn cart edits keep one add_to_cart name. Propose a strict action variant defaulting to add (addItem), set (setItemQuantity with positive absolute quantity), remove (removeItem), replace (replaceItem with replacementDishId and optional quantity) or clear (clearCart). Resolve an ambiguous reference before mutation. Pass expectedVersion and one durable key per action. Use atomic replacement. A new edit requires a fresh preview. These variants are design work only.
+
+### DEC-053 · separate human approval above INR 2,000
+
+Ordinary place_order asserts that the host presented the summary and obtained consent. A bearer plus model arguments cannot independently prove human action. Exactly INR 2,000 uses ordinary consent. Above that amount, preserve the existing refusal until a trusted flow passes integration tests.
+
+Proposed flow for 6B. Have the user pair the external client with a Twiggy-controlled session through a trusted browser before checkout. Bind an independent human authenticator to that same identity through out-of-band enrollment. Registered owners reauthenticate with the matching Supabase subject. A temporary evaluation owner needs a secure user-controlled pairing channel established independently of model-readable arguments, for example an owner-held passkey enrolled in a trusted device flow. A bare evaluation bearer cannot establish the second factor. Do not silently transfer a preview to another owner. A separate reviewed binding mechanism and possibly storage changes are prerequisites.
+
+After preview and ordinary consent, an above-threshold attempt may initiate the existing confirm challenge. Return an interaction-required outcome pointing to a trusted HTTPS page with a short-lived opaque locator, or use a supported host URL interaction. The locator grants no authority. In that page verify the paired principal and fresh user presence, show the exact amount, cart and delivery summary and require explicit approval. Keep passwords, challenges and evidence outside tool arguments, model context and logs. Bind proof to owner, preview digest, version, amount, delivery, original expiry and one-use nonce. Use CSRF defenses and reject foreign, stale, changed, replayed or unpaired approvals.
+
+Resume place_order using the same unexpired confirmation, rerun service checks and atomically consume authorization with placement. Denial, timeout or a changed cart requires fresh consent. Never trust a model Boolean, repeated call, or evaluator exception. Validate legitimate external completion, refusal, retries, stale state, wrong owner and concurrency with a real host before enabling this path. No new challenge, enrollment or commerce tool ships here.
+
+## Independent local verification
+
+From the repository root in PowerShell, use a current build and a free port. If 4000 already runs an older build, start this one on a separate port. The verification script connects only to loopback. Disable simulation in the test process to leave pending orders alone.
+
+```powershell
+npm.cmd run build
+$env:PORT = '46161'
+$env:SIMULATOR_ENABLED = 'false'
+npm.cmd run start -w @twiggy/server
+```
+
+In another terminal at the root run the following.
+
+```powershell
+npm.cmd run test:mcp -- 46161
+```
+
+For an updated server already listening on 4000 use `npm.cmd run test:mcp`. Stop only the dedicated process with Ctrl+C. The script issues two temporary users, checks the contract, connects real SDK clients, compares separate authenticated owner IDs through /api/auth/me, exercises concurrent uncached discovery, revokes one token and verifies that the other survives. Finally it closes clients and attempts revocation of all issued credentials. A failure stage and nonzero exit indicate an unsuccessful run. Evaluation records persist. No cart or order is created. See [test results](TESTING.md).
+
+### Optional manual PowerShell handshake
+
+This separate check creates one extra evaluation identity. Keep the session local without transcript, HTTP tracing or debug output.
+
+```powershell
+$base = 'http://127.0.0.1:46161'
+$profile = @{diet='veg'; allergens=@('peanut'); city='Bengaluru'; budget=300} | ConvertTo-Json
+$headers = $null
+try {
+  $issued = Invoke-RestMethod -Method Post -Uri "$base/api/eval/token" -ContentType 'application/json' -Body $profile -MaximumRedirection 0
+  $headers = @{Authorization="Bearer $($issued.token)"; Accept='application/json, text/event-stream'}
+  $params = @{Uri="$base/mcp"; Method='Post'; Headers=$headers; ContentType='application/json'; UseBasicParsing=$true; MaximumRedirection=0}
+  $hello = Invoke-WebRequest @params -Body '{"jsonrpc":"2.0","method":"initialize","id":1,"params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"manual","version":"1"}}}'
+  if ($hello.StatusCode -ne 200 -or $hello.Content -notmatch 'twiggy-genie') {throw 'Initialization failed'}
+  $headers['MCP-Protocol-Version']='2025-11-25'
+  $ack = Invoke-WebRequest @params -Body '{"jsonrpc":"2.0","method":"notifications/initialized"}'
+  $listing = Invoke-WebRequest @params -Body '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
+  if ($ack.StatusCode -ne 202 -or $listing.Content -notmatch '"tools":\[\]') {throw 'Discovery failed'}
+  Write-Output 'Handshake and empty registry verified'
+} finally {
+  if ($headers) {
+    Invoke-RestMethod -Method Post -Uri "$base/api/auth/logout" -Headers $headers -MaximumRedirection 0 | Out-Null
+  }
+  Remove-Variable issued,headers,params -ErrorAction SilentlyContinue
+}
+```
+
+### Inspector status and instructions
+
+The [official Inspector](https://modelcontextprotocol.io/docs/tools/inspector) v2 line (`2.20.0`) requires Node `^22.23.4 || ^24.22.1 || >=26.12.1`. This machine currently has only `C:\Program Files\nodejs\node.exe` at **`v22.23.2`**. No global Node.js change was made and no engine checks were bypassed.
+
+- **Official SDK v2 client (`@modelcontextprotocol/client@2.6.0`):** verified live in both `2025-11-25` and `2026-07-28` modes by Codex (`46161`, twice), the owner (`46161`), and Antigravity (`46162`).
+- **Official Inspector v1 CLI (`@modelcontextprotocol/inspector@1.0.9`, `engines: >=22.7.5`):** verified live by Antigravity on `127.0.0.1:46162` (deprecated, EOL `2027-01-01`). Unauthenticated `--cli --transport http --method tools/list` exited `1` with JSON-RPC `-32000 Unauthorized`; authenticated with a temporary evaluation bearer exited `0` with `{ "tools": [] }`; temporary credential revoked.
+- **Official Inspector v2 (`2.20.0`) CLI and browser UI:** **unverified** (requires a separate compatible Node runtime `^22.23.4 || ^24.22.1 || >=26.12.1`). No owner-performed Inspector run has occurred.
+
+To run Inspector v2 interactively on a compatible isolated runtime:
+
+1. Run `npx.cmd @modelcontextprotocol/inspector@2.20.0` on a trusted local machine. Open only its local authenticated UI. Keep its proxy secret private.
+2. Select Streamable HTTP and enter `http://127.0.0.1:46161/mcp`. If the browser sends Origin directly, start the API with MCP_ALLOWED_ORIGINS set to the exact local Inspector UI origin. Do not use wildcards or disable security checks.
+3. Use a freshly issued temporary bearer in the private authorization field, or a custom Authorization header with the Bearer scheme. Keep it out of URLs, arguments, recordings and saved configs. The example above revokes its own token, so use a separate test identity for Inspector.
+4. Connect, check server name twiggy-genie, inspect the tools capability, then List Tools. Expect an empty list. Disconnect, remove credentials and POST /api/auth/logout with that same bearer.
+
+## Phase 6B readiness notes · P6A-002
+
+- **Service reuse:** all 8 mapped tools map cleanly to existing `@twiggy/commerce` functions with zero REST loopback or direct Prisma queries.
+- **Conflict details:** `toolFailure()` currently emits `error.code` only; Phase 6B should add an allowlisted projection of structured conflict metadata (e.g., `CART_RESTAURANT_CONFLICT` restaurant IDs/name, `CART_VERSION_CONFLICT` current version) without leaking raw messages.
+- **Schema portability:** test `add_to_cart` discriminated action variants (`add`/`set`/`remove`/`replace`/`clear`) against real LLM/MCP clients, as some tool-calling subsets handle `default` inside `oneOf`/`anyOf` unions poorly.
+- **Cancellation & replay:** check `context.signal.aborted` before starting mutations and pass durable `Idempotency-Key` values to replay-aware services.
+- **External high-value approval (`DEC-053` / `DEC-070`):** resolve how automated bearer-only evaluators behave (must remain fail-closed with zero bypass), keep `confirmationId`/`challengeId` out of URLs/logs/model context, and review out-of-band pairing/passkey enrollment before implementing Phase 6B high-value placement.
+
+## Phase 6A requirement traceability
+
+| Brief section | Implementation or record | Verification evidence | Status |
+| --- | --- | --- | --- |
+| 1. Recovery | [Handoff](HANDOFF.md), previous decisions and source inventory | Clean P5C-002 parent f6a5e2b and preserved history | PASS |
+| 2. Contract | /mcp, unchanged /api/eval/token and plannedTools | Real token shape, official discovery and empty registry | PASS |
+| 3. SDK | DEC-066, server and root manifests, single lock (11 packages added) | npm view (all latest v2), npm ls, TypeScript and builds | PASS |
+| 4. Architecture | [app.ts](../apps/server/src/app.ts), [server.ts](../apps/server/src/mcp/server.ts) | Same listener and unchanged commerce packages | PASS |
+| 5. HTTP | [http.ts](../apps/server/src/mcp/http.ts), createMcpHandler and toNodeHandler | 2025 handshake and 2026 discovery, notifications, verbs, media and header tests | PASS |
+| 6. Authentication | evaluationIdentity and store.evaluation | Missing, invalid, malformed, expired, revoked and cookie rejection tests, live independent revocation | PASS |
+| 7. Context | Frozen user, loader, request ID and signal | Two concurrent fixture clients, forged fields rejected and owner reads verified | PASS |
+| 8. Registry | SDK tools capability, empty map and typed helpers | Production empty in both modes, typed fixture only in test suite | PASS |
+| 9. Security | Exact origins and Host, limits, headersDistinct, inflate:false, auth/cookie stripping | Origin and host checks, 413 and 429, sanitized error/log assertions, secret scan | PASS |
+| 10. Errors | HTTP boundary, SDK and toolFailure | Malformed requests, unsupported RPC, method mismatch and safe error tests | PASS |
+| 11. Tool mapping | Eight rows above, DEC-053 and proposed DEC-070 | Service signature inspection + P6A-002 readiness review; execution deferred to 6B | DEFERRED BY DESIGN |
+| 12. Automation | [MCP tests](../tests/mcp.test.ts) | 20 MCP + 254 prior tests passing (`npm.cmd run verify`) | PASS |
+| 13. Live SDK verification | [verify-mcp.mjs](../scripts/verify-mcp.mjs) | Codex (46161 ×2), Owner (46161), Antigravity (46162); all tokens revoked | PASS |
+| 14. Inspector CLI / UI | Official Inspector v1.0.9 CLI (`>=22.7.5`) vs v2.20.0 (`^22.23.4`) | v1.0.9 CLI passed (unauth 401 exit 1, auth empty tools exit 0); v2.20.0 UI/CLI blocked on Node 22.23.2 | PARTIAL |
+| 15. Performance | Uncached timed calls and controls (`store.evaluation` = 6 sequential DB RTTs) | Owner, Codex & Antigravity samples in [TESTING.md](TESTING.md); no caching added | PASS |
+| 16. Documentation | [Execution paths](FLOW.md), decisions, cross-agent handoff | `npm.cmd run docs:check` covers this document | PASS |
+| 17. Final checks | Root verify, status, catalogue, restricted runtime and Git checks | [Verification record](TESTING.md) | PASS |
+| 18. Boundaries | No tool implementation, schema changes, LLM, deployment or global Node edits | Working tree inspection and read-only catalogue verification | PASS |

@@ -340,3 +340,70 @@ Final read-only totals were 3 unscheduled legacy PLACED, 7 DELIVERED and 4 CANCE
   - `npm.cmd run verify` — PASS (`23 documents, 65 decisions checked`, strict `typecheck` across all 5 workspaces, `eslint . --max-warnings 0`, Prettier `format:check`, **9 test files / 254 tests passed**, full production builds including Next.js `16.5.3` Turbopack).
   - `npm.cmd run test:runtime` — PASS on final rerun (`PASS: restricted login, RLS, two identity kinds, owned writes, checkout immutability, duplicate prevention and clean pooled reuse.`). Disclosure: an initial back-to-back invocation immediately following `db:verify` exited `1` without stack output; an immediate non-destructive diagnostic replay (`45s`) and the subsequent official `npm.cmd run test:runtime` rerun both passed with zero code or DB changes (consistent with transient network/session-pooler latency).
 - **Evidence boundaries preserved:** Owner manual evidence covers `246` tests and `scripts/verify-order-lifecycle.ps1 -Port 4000` *prior* to Codex's corrective changes (do not claim owner ran `254` tests). Codex evidence covers `254` tests, `K26` (`scripts/verify-lifecycle-restart.mjs 46159`) and `scripts/verify-order-lifecycle.ps1 -Port 46160`. Live registered-cookie tracking/cancellation (`K27`) and live Supabase token expiry (`K17`) remain unverified.
+
+## P6A-001 · 2026-12-24 · OpenAI Codex
+
+### Local automated evidence
+
+`npm.cmd run verify` passed. It ran docs:check, typecheck, lint (zero warnings allowed), format:check, test and production build. **274 tests across 10 files** passed, including the unchanged 254-test foundation, authentication, database, catalogue, sample intent, cart, checkout and lifecycle suite. Shared, database, commerce, API and web built successfully. The documentation check was rerun after editing and covered 24 documents and 70 decisions.
+
+[20 MCP test cases](../tests/mcp.test.ts) use Supertest, actual TCP listeners and the official client with isolated identity storage. Coverage includes all three 2025 revisions, fallback negotiation, 2026 discovery and mirrored header mismatch, notifications, unsupported method and tool handling, media types and batch limits, GET/DELETE, 413 and rate limit 429, Host, Origin, preflight, rejection of queries and cookies, missing/malformed/expired/revoked credentials, sanitized logging and unexpected errors. Two official clients concurrently invoked a strict test-only registrar and obtained only their own context. Forged arguments failed. The fixture observed server close and disconnect cancellation. A real listener with an injected worker verified shared shutdown. No fixture tool is installed on createApp's production route.
+
+Initial focused checks exposed a test use of Promise.withResolvers beyond the ES2022 compiler target and an unused Express error-handler parameter. Replaced the former with ordinary promises and documented the required middleware arity. SDK exploration also showed permissive batch handling on newer headers. Regression tests cover the added version guard. npm reported existing unapproved Prisma and esbuild install scripts. No script policies were changed and generation, tests and builds passed.
+
+### Hosted database and live protocol evidence
+
+- `npm.cmd run db:migrate:status` passed. No migration edits or deployments. `npm.cmd run db:verify` matched all fields for 120 restaurants and 3,000 dishes in six cities. `npm.cmd run test:runtime` passed restricted-role RLS, two identity kinds, owned writes, immutability, duplicate prevention and clean pooled reuse in rolled-back fixtures.
+- `npm.cmd run test:mcp -- 46161` passed twice. Each run started from a dedicated loopback Express process with simulation disabled and used real hosted evaluation authentication. Two fresh evaluation identities per run, four credentials total, all revoked. The processes were shut down. No synthetic orders. Missing, invalid and revoked bearers returned 401. Discovery still succeeded for B after revoking A. Distinct IDs were checked via authenticated REST. The live production registry exposed no identity diagnostic. Direct inspection of per-request tool context occurred only with the isolated fixture.
+- The official client negotiated 2025-11-25 via initialize and 2026-07-28 via auto discovery. Both advertised tools and returned zero entries. SDK legacy GET probes returned expected 405. The other two 2025 handshakes were exercised locally. Registered MCP, external hosts, Inspector and public HTTPS deployment are unverified.
+
+### Timing samples · milliseconds
+
+Owner preliminary observations before this phase were 1,564 for POST /api/eval/token and 3,118 for GET /api/dishes. These are separate single observations. The following samples come from [the live script](../scripts/verify-mcp.mjs) using uncached SDK list calls.
+
+| Operation | First run | Final run |
+| --- | --- | --- |
+| Issue two evaluation tokens | 1444, 1442 | 1505, 1555 |
+| First legacy client connect | 2222 | 2416 |
+| First tools/list | 2515 | 2458 |
+| Subsequent legacy connections | 2225, 2061 | 2207, 2164 |
+| Subsequent legacy tools/list | 1034, 1126 | 1084, 1146 |
+| Modern connect and list | 1134, 1068 | 1335, 1254 |
+| Concurrent legacy lists | 1074, 1082 | 1085, 1103 |
+| Concurrent modern lists | 1055, 1038 | 1066, 1052 |
+| Authenticated REST /api/auth/me | 1075, 1070, 1093 | 1249, 1913, 1106 |
+| Database /health/db round trip | 188, 178 | 175, 176 |
+
+First connect measures a fresh SDK client on a recently started backend. Credential issuance and invalid-token checks had already touched the database. Legacy connection includes initialization and notification. The DB control measures a lightweight query plus HTTP and pool overhead. The authenticated control includes credential and user lookup as well as HTTP. A separate isolated compiled loopback run with an in-memory identity resolver measured 319 ms legacy connect and 38/16/10/29/10/11 ms lists, then 83 ms auto connect and 33/7/10/24/15/15 ms lists. This approximates local middleware, transport and client cost together. Other build work ran concurrently. These small samples cannot isolate network, SQL or authentication cost by subtraction or demonstrate improvement. No authorization cache added.
+
+## P6A-002 independent audit and checkpoint · 2026-12-24 · Google Antigravity
+
+### Owner-performed manual verification (recorded separately)
+
+The project owner independently ran `npm.cmd run verify` (**274 tests passed**, production build succeeded) and `npm.cmd run test:mcp -- 46161` (`PASS two identities, 2025 initialization, 2026 discovery, empty tools, concurrent access and independent revocation.`, `No outstanding issued tokens`). Observed owner milliseconds:
+
+| Operation | Owner ms (`46161`) |
+| --- | --- |
+| `issue` | `1973, 1864` |
+| `firstLegacyConnect` | `3256` |
+| `firstList` | `2873` |
+| `warmLegacyConnect` | `3151, 2167` |
+| `warmList` | `1070, 1384` |
+| `modernConnect` | `1516` |
+| `modernList` | `1915` |
+| `authenticatedMe` | `1235, 1080, 1333` |
+| `concurrentModern` | `1083, 1211` |
+| `concurrentLegacy` | `1085, 1212` |
+| `dbHealth` | `179, 186` |
+| `survivingList` | `1424` |
+
+No owner-performed MCP Inspector verification is claimed.
+
+### Antigravity independent automated, DB & live checks
+
+- **Registry & lockfile audit:** Verified `@modelcontextprotocol/server@2.6.0` (`node >=20`), `@modelcontextprotocol/node@2.1.3` (`node >=20`, peer `^2.6.0`), and `@modelcontextprotocol/client@2.6.0` (`node >=20`) match current npm `latest` tags. Lockfile diff added strictly 11 packages with zero unrelated version changes. Hygiene scan found zero `TODO`/`FIXME`/`HACK`/`XXX`/placeholder markers, zero `.skip`/`.only` tests, and zero stray `console.log` calls.
+- **`npm.cmd run verify`:** PASS (`24 documents, 70 decisions checked` before P6A-002 doc edits, strict `typecheck` across all 5 workspaces, `eslint . --max-warnings 0`, Prettier `format:check`, **10 test files / 274 tests passed**, full builds including Next.js `16.5.3` Turbopack).
+- **`npm.cmd run db:migrate:status`, `db:verify`, `test:runtime`:** PASS (zero schema changes or migrations; all `120` restaurants, `3,000` dishes, `6` cities, `25` per menu unchanged; restricted role, RLS, immutability, duplicate prevention and pooled reuse intact).
+- **Live official SDK v2 check (`npm.cmd run test:mcp -- 46162`, dedicated compiled API with `SIMULATOR_ENABLED=false`):** PASS (`No outstanding issued tokens`; server stopped cleanly). Samples (ms): `issue: [1615, 1525]`, `firstLegacyConnect: [2473]`, `firstList: [2923]`, `warmLegacyConnect: [3056, 3055]`, `warmList: [1397, 1344]`, `modernConnect: [1169]`, `modernList: [1168]`, `authenticatedMe: [1309, 1096, 1522]`, `concurrentModern: [1175, 1106]`, `concurrentLegacy: [1177, 1166]`, `dbHealth: [178, 252]`, `survivingList: [1178]`.
+- **Official Inspector v1 CLI (`@modelcontextprotocol/inspector@1.0.9`, `engines: >=22.7.5`, compatible with local Node `22.23.2`; deprecated/EOL `2027-01-01`):** tested on `127.0.0.1:46162` (`SIMULATOR_ENABLED=false`). Unauthenticated `--cli --transport http --method tools/list` exited `1` with JSON-RPC `-32000 Unauthorized`. Authenticated with a temporary evaluation bearer exited `0` with `{ "tools": [] }`. Temporary bearer revoked; server stopped. Official Inspector v2 (`2.20.0`, `engines: ^22.23.4 || ^24.22.1 || >=26.12.1`) CLI and browser UI remain unverified on this machine (no global Node change made; no engine bypass).
+- **Measured latency root cause (`DEC-071`):** `apps/server/src/auth/store.ts` `store.evaluation(hash)` performs **6 sequential PostgreSQL round trips** (`BEGIN`, `set_config(twiggy.digest)`, `SELECT evaluation_tokens`, `set_config(twiggy.owner)`, `SELECT users`, `COMMIT`) per authenticated request. At `~179–252 ms` Frankfurt session-pooler RTT (`/health/db`), `6 × ~180–200 ms ≈ 1.1–1.2 s`, matching `authenticatedMe`, `warmList`, and `modernConnect` (`1` POST), while `warmLegacyConnect` (`2` POSTs: `initialize` + `notifications/initialized`) takes `~2.2–3.1 s`. No auth/profile caching added.

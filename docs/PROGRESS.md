@@ -1,4 +1,4 @@
-# Progress · P5C-002
+# Progress · P6A-002
 
 Use [ ] pending, [~] in progress, [!] blocked, [x] completed and [v] verified. Verification requires evidence for the specific check.
 
@@ -24,7 +24,9 @@ Use [ ] pending, [~] in progress, [!] blocked, [x] completed and [v] verified. V
 - [v] P5C-001 order lifecycle, tracking, cancellation and persistent simulator (`20261224000400_order_lifecycle`, 246 tests, live Scenarios 1–14, multi-worker recovery, regressions). See [ORDER_LIFECYCLE.md](ORDER_LIFECYCLE.md) and [TESTING.md](TESTING.md).
 - [v] P5C-001 independent review by Codex. The owner separately verified the evaluation lifecycle (246 tests + port `4000`). One approved corrective migration, 254 tests, hosted role and catalogue verification, 14 live API scenarios, K26 isolated recovery and UTC/IST checks passed. See [review evidence](TESTING.md).
 - [v] P5C-002 final completeness audit, interruption recovery review and Git checkpoint by Google Antigravity (`254` tests, `7/7` matching LF migration checksums, requirement traceability matrix, hosted privilege/anomaly audit, `db:verify`, `test:runtime`, secret scan, commit and push to `main`). `K27` remains open. See [HANDOFF.md](HANDOFF.md).
-- [ ] Phase 6 MCP and real client.
+- [v] P6A-001 authenticated stateless MCP with empty discovery, 274 tests, hosted checks and two live SDK runs. See [traceability](MCP.md) and [test evidence](TESTING.md).
+- [v] P6A-002 independent audit, owner `46161` + `274`-test record, Antigravity `46162` SDK v2 check, Inspector v1.0.9 CLI check (`2.20.0` UI/CLI remains pending compatible Node), 6-RTT latency analysis (`DEC-071`) and Git checkpoint on `main`. See [HANDOFF.md](HANDOFF.md).
+- [ ] Phase 6B eight commerce tools and external approval.
 - [ ] Phase 7 agent and context.
 - [ ] Phase 8 web interface.
 - [ ] Phase 9 tracking and memory.

@@ -78,3 +78,13 @@ Startup diagnostics use allowlisted codes, stage, PID and port. No raw connectio
 ### P5C-002 final audit · Google Antigravity · 2026-12-24
 
 Independently confirmed all live `pg_proc`, `pg_trigger`, and `pg_policies` definitions in Supabase match `20261224000400_order_lifecycle` and `20261224000500_lifecycle_guards`, verified zero anomalies across hosted orders/events, and verified `npm.cmd run test:runtime` passes on the final rerun. All open limitations (`K17`, `K20`, `K22`, `K23`/`DEC-053`, `K24`, `K25`, `K27`) remain accurately documented.
+
+## Phase 6A · remote protocol boundary
+
+At /mcp the only accepted credential is the existing evaluation bearer. Validate exact authority and any Origin, deny query strings, check the peer quota and validate the bearer before parsing the JSON body. Keep private headers out of the SDK request, tools and logs. The stateless SDK cannot use a session ID as authority. No registered MCP delegation or full OAuth support is claimed.
+
+See [MCP security and limits](MCP.md) for scoped CORS, proxy configuration, bounded requests and cancellation. Do not grant arbitrary SQL, simulator, admin, debug or profile-write tools. Future tool adapters must reload the owner profile and exclude untrusted descriptions, street data and private evidence. DEC-070 proposes a trusted pairing path under DEC-053. Bearer-only high-value placement remains blocked and takes no evaluator exception. Rate limits are process-local. Review TLS, edge quotas, authenticated delegation and cancellation-safe writes before deployment.
+
+### P6A-002 independent audit · Google Antigravity · 2026-12-24
+
+Verified `headersDistinct` single-value enforcement on `Host`, `Origin` and `Authorization`, exact authority/origin allowlists, query-string rejection (`400`), `inflate: false` decompression guard, `16 KiB` body cap, `240/min` peer rate limit ignoring spoofed `X-Forwarded-For`, `32` concurrent cap, `authorization`/`cookie` stripping before `handler.fetch`, zero cookie/JWT/session-ID fallback, disabled SDK logger, and zero credential leaks in `verify-mcp.mjs` or Inspector `1.0.9` CLI checks (unauthenticated request rejected with `-32000 Unauthorized`, temporary token revoked). No auth/profile caching added (`DEC-071`).

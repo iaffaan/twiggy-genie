@@ -2,6 +2,41 @@
 
 ## Current checkpoint
 
+P6A-002 / Google Antigravity (Gemini Helium, Extra High) / 2026-12-24 / Verified Phase 6A Git checkpoint on `main`, parent commit `f6a5e2b07ee7816a26d7fe1549cfe7f98802eb3c` (`P5C-002`). Original Phase 6A implementation (`P6A-001`) by OpenAI Codex; independent engineering, security, protocol compatibility, performance and Inspector CLI audit plus Git checkpoint (`P6A-002`) by Google Antigravity. Resolve this commit with `git log -1 --format=%H --grep="^feat: integrate authenticated MCP Streamable HTTP server foundation and protocol verification$"`. Preserve all prior Codex and Antigravity history below. Start with [MCP.md](MCP.md), [TESTING.md](TESTING.md), [FLOW.md](FLOW.md), `DEC-053` and `DEC-066` through `DEC-071`.
+
+## Evidence and failed approaches
+
+- **Audit verdict:** Zero critical/high/medium defects; zero production code or migration changes needed during `P6A-002`. Production MCP registry remains intentionally empty (`plannedTools` reserved for Phase 6B). Official npm registry confirmed `@modelcontextprotocol/server@2.6.0`, `@modelcontextprotocol/node@2.1.3`, and `@modelcontextprotocol/client@2.6.0` are latest stable v2 (`node >=20`). Lockfile added strictly `11` packages with zero unrelated upgrades.
+- **Automated & DB verification (`P6A-002`):** `npm.cmd run verify` passed (**10 test files / 274 tests**, strict `typecheck`, `lint` 0 warnings, Prettier `format:check`, full builds including Next.js `16.5.3` Turbopack). `npm.cmd run db:migrate:status`, `npm.cmd run db:verify` (`120` restaurants, `3,000` dishes, `6` cities unchanged), and `npm.cmd run test:runtime` all passed.
+- **Live SDK & Inspector verification:** Owner separately verified `npm.cmd run verify` (`274` tests) and `npm.cmd run test:mcp -- 46161` (no owner Inspector check claimed). Antigravity independently ran `npm.cmd run test:mcp -- 46162` (PASS, `No outstanding issued tokens`) and `@modelcontextprotocol/inspector@1.0.9 --cli` (`engines: >=22.7.5`, deprecated/EOL `2027-01-01`: unauth exit `1` `-32000 Unauthorized`, auth exit `0` `{ "tools": [] }`, temp token revoked). Inspector `2.20.0` (`^22.23.4 || ^24.22.1 || >=26.12.1`) CLI/browser UI remains unverified pending a separate compatible Node runtime (`K29`).
+- **Performance finding (`DEC-071`, `K30`):** Warm latency (`~1.1–1.4 s` single POST, `~2.2–3.2 s` legacy 2-POST connect) matches **6 sequential PostgreSQL round trips** in `store.evaluation(hash)` at `~178–252 ms` Frankfurt session-pooler RTT. No auth/profile caching added.
+- **Low/informational notes:** `http.ts` slow-body chunked requests wait for client close/Node `requestTimeout` after `504` before freeing `active--`; revisit behind an edge proxy before public deployment. Phase 6B notes added to [MCP.md](MCP.md) (allowlisted `toolFailure` conflict details, discriminated union schema testing, `DEC-053`/`DEC-070` pairing & passkey security review).
+
+## Next authorized work
+
+Stop after publishing and verifying `P6A-002`. Do **not** begin Phase 6B without explicit authorization. For Phase 6B, recover via `AGENTS.md` and `docs/HANDOFF.md`, implement the 8 required MCP tools (`search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`) reusing `@twiggy/commerce` directly, preserve `DEC-053` (no evaluator bypass above ₹2,000), review `DEC-070` pairing design, keep all secrets/confirmation IDs/challenge IDs/worker `order_id`s out of model context, and keep `K17`, `K20`, `K22`, `K23`, `K24`, `K25`, `K27`, `K28`, `K29`, `K30` accurately tracked.
+
+## Historical P6A-001
+
+P6A-001 / OpenAI Codex / 2026-12-24 / Phase 6A verified on main. Parent P5C-002 at f6a5e2b07ee7816a26d7fe1549cfe7f98802eb3c. Working tree intentionally unstaged and uncommitted for owner verification. Preserve Google Antigravity and Codex history below. Start with [MCP and traceability](MCP.md), [evidence](TESTING.md), [flows](FLOW.md), DEC-053 and DEC-066 through DEC-070.
+
+### Evidence and failed approaches
+
+- Recovered a clean parent and reviewed the organizer contract, services and checkout protections. Selected official stable v2 after checking documentation and npm metadata. Added server 2.6.0 and Node adapter 2.1.3 in apps/server, dev client 2.6.0 at root and one updated lockfile. npm reported existing Prisma and esbuild lifecycle-script restrictions. Kept those settings. Builds passed.
+- Added apps/server/src/mcp/http.ts and server.ts, updated app.ts, auth/routes.ts, config/env.ts and .env.example. One Express listener, fresh SDK context per request, authenticated 2025 and 2026 protocol handling, no production tools. Added scripts/verify-mcp.mjs, tests/mcp.test.ts and docs/MCP.md. Updated the root scripts, documentation checker and architecture, security, testing and recovery records.
+- Initial local probe showed SDK batch acceptance under newer protocol headers. Added a bounded March-only guard with tests. Fixed ES2022 test compatibility after tsc rejected Promise.withResolvers. Targeted ESLint flagged the mandatory fourth Express error argument. Explicitly retained and documented the arity. No weakened checks.
+- npm.cmd run verify passed all 274 tests in ten files, type checks, lint, formatting and production builds. Final docs:check passed (24 documents, 70 decisions). db:migrate:status, db:verify (all fields for 120 restaurants and 3,000 dishes) and test:runtime passed. No database migrations, password changes or seeding.
+- npm.cmd run test:mcp -- 46161 passed twice with hosted authentication on dedicated loopback APIs with simulation disabled. Four evaluation identities persisted, all four temporary tokens revoked. No orders. Client isolation and empty discovery passed. Direct context assertions used test-only tools with isolated identity storage. Timings and owner observations are separate in TESTING.md.
+- Reviewed Git status, pending diff and new files. git diff --check passed. Credential and artifact scan found no matches across 135 Git-visible files and 16 static browser assets. Private environment, data and generated outputs remain ignored. 21 tracked files modified, five new files, index empty.
+
+## Next authorized work
+
+Stop at P6A-001 for owner verification. Recover with AGENTS.md, git status --short -uall, git log -5 --oneline, git diff and git diff --cached. Inspect untracked files individually. For independent checks run npm.cmd run verify, then follow [the local live instructions](MCP.md). Each live run issues two new temporary identities. No verification listener remains running from this session.
+
+K28 through K30 cover limits. Inspector needs a separate supported Node runtime and remains unverified. No full OAuth, registered MCP, public deployment or commerce tools. Keep K23 and DEC-053 intact. DEC-070 is a proposal requiring independent trusted enrollment and review. Do not commit, push or begin 6B without new authorization.
+
+## Historical P5C-002
+
 P5C-002 / Google Antigravity (Gemini Helium, Extra High) / 2026-12-24 / Verified Phase 5C Git checkpoint on `main`, parent commit `59cd9da243a6531186858f8965122a5e386f7b20` (`P5B-002` by Codex). Original Phase 5C implementation (`P5C-001`) by Google Antigravity; independent engineering/security review and corrective migration (`20261224000500_lifecycle_guards`, `DEC-061`–`DEC-065`) by OpenAI Codex; final interruption recovery, completeness audit, requirement traceability matrix and Git publication (`P5C-002`) by Google Antigravity. Resolve this commit with `git log -1 --format=%H --grep="^feat: implement persistent order lifecycle, tracking, cancellation and restart-safe simulation$"`. See [ORDER_LIFECYCLE.md](ORDER_LIFECYCLE.md), [TESTING.md](TESTING.md), [FLOW.md](FLOW.md) and `DEC-054` through `DEC-065`.
 
 ## Evidence and failed approaches

@@ -27,7 +27,7 @@ Use one modular TypeScript workspace with separate web and backend builds. Keep 
 
 - **Web** — Next.js, Tailwind CSS, shadcn/ui and Motion for chat, accessible approval controls, trace summaries and live cart. Stream agent responses and handle disconnects without replaying writes.
 - **Commerce** — identity, profile, search, menu, cart, preview, order and tracking services. Search uses checked whole INR amounts, zero baseline delivery charge and Haversine travel at 20 km/h. Introduce an explicit minor-unit conversion if fractional charges become necessary. Single-restaurant carts use one delivery fee and the slowest preparation time plus travel. See [checkout](docs/CHECKOUT.md) for the approval boundary and Phase 6 external-host requirement.
-- **MCP** — official TypeScript SDK, per-request authorization and typed results at `/mcp`. Keep the eight required names. Resolve update and replacement needs with additive tools if needed.
+- **MCP** — official TypeScript SDK, per-request authorization and typed results at `/mcp`. Keep the eight required names. Use the proposed add_to_cart action variants for edits and replacement (DEC-070).
 - **Persistence** — Supabase hosted PostgreSQL through Prisma. Keep historical order prices and chosen address independent of later catalog or profile edits. A restartable simulator advances due orders conditionally so two ticks cannot skip stages.
 - **Hosting** — evaluate Vercel for web and Railway or Render for the persistent backend. Test HTTP streaming, proxy buffering, client timeouts, database connection limits and restart behavior before choosing hosts.
 
@@ -86,3 +86,7 @@ See [workspace checks](docs/TESTING.md) for local verification. Before later pha
 PostgreSQL decides which scheduled transitions are due using statement time. Checkout stores each purchase's deadlines as an initial instant and three immutable delays. Order changes and corresponding events commit together. A repeatable snapshot keeps tracking consistent during progression. The server starts its poller only after a successful bind and drains it on shutdown.
 
 Keep absolute times as UTC instants in PostgreSQL (`timestamptz(3)`), backend comparisons and ISO 8601 API output (`Z`). Use [formatCustomerTime](packages/shared/src/time.ts) for customer-facing times in future web, conversational and tracking responses. Default to India Standard Time via `Asia/Kolkata`. Evaluate opening hours and time-of-day recommendations against the restaurant's local IANA zone when those features are implemented. Never shift persisted timestamps for presentation.
+
+## Implemented MCP transport · Phase 6A
+
+[The Express adapter](apps/server/src/mcp/http.ts) shares the backend listener and shutdown lifecycle. Each authenticated exchange creates an official SDK server with a request-local identity and fresh profile loader. Registry discovery is empty. Both legacy initialization over Streamable HTTP and modern per-request discovery are supported. See [MCP](docs/MCP.md) for versions, trust boundaries and the exact eight future tools. Future multi-turn edits use the proposed add_to_cart actions. Commerce stays independent of transport. No HTTP loopback, direct database tool or new server process is needed.

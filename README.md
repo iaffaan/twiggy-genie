@@ -3,7 +3,7 @@ AI-powered food ordering platform with MCP integration, conversational commerce 
 
 ## India AI Open · Round 2
 
-Phase 0 covers the engineering plan and a reproducible audit of the supplied food catalog. Phase 1 adds a development page and a health API. Phase 2 adds Supabase PostgreSQL ingestion and database health. Phase 3 adds [authentication and profiles](docs/AUTHENTICATION.md). Phase 4 adds [personalized catalogue search](docs/COMMERCE.md). Phase 5A adds [persistent cart management and deterministic safety](docs/CART.md). Phase 5B adds [simulated checkout and receipts](docs/CHECKOUT.md). Phase 5C adds [order lifecycle, tracking, cancellation and the persistent simulator](docs/ORDER_LIFECYCLE.md). MCP and AI remain future work.
+Phase 0 covers the engineering plan and a reproducible audit of the supplied food catalog. Phase 1 adds a development page and a health API. Phase 2 adds Supabase PostgreSQL ingestion and database health. Phase 3 adds [authentication and profiles](docs/AUTHENTICATION.md). Phase 4 adds [personalized catalogue search](docs/COMMERCE.md). Phase 5A adds [persistent cart management and deterministic safety](docs/CART.md). Phase 5B adds [simulated checkout and receipts](docs/CHECKOUT.md). Phase 5C adds [order lifecycle, tracking, cancellation and the persistent simulator](docs/ORDER_LIFECYCLE.md). Phase 6A adds [authenticated MCP discovery](docs/MCP.md). Commerce tools and AI remain future work.
 
 ## Local workspace
 
@@ -92,3 +92,7 @@ Authenticated clients can list orders via `GET /api/orders?page=1&limit=20`, vie
 Run `.\scripts\verify-order-lifecycle.ps1 -Port 4000` in a second PowerShell terminal against the running server (which runs the persistent simulator by default). Each run persists two synthetic evaluation orders (one `DELIVERED`, one `CANCELLED`) and revokes temporary tokens.
 
 For the isolated restart check after a successful build, run `node scripts/verify-lifecycle-restart.mjs 46159` with a free loopback port and configured restricted runtime access. This opt-in live test persists one additional evaluation order and revokes its token. It holds only the synthetic order across downtime. See [testing](docs/TESTING.md) before running. Both Phase 5C migrations are already applied to the verified hosted project.
+
+## Phase 6A · local MCP
+
+With the updated API running on 4000, run `npm.cmd run test:mcp` in a second terminal at the repository root. For a different port use `npm.cmd run test:mcp -- 46161`. This live check uses the official TypeScript client and hosted evaluation identities, revokes both credentials and creates no orders. The stateless Streamable HTTP endpoint is `http://localhost:4000/mcp`. Production discovery intentionally returns zero tools. `P6A-002` also verified interim `@modelcontextprotocol/inspector@1.0.9 --cli` compatibility on Node `22.23.2`; Inspector `2.20.0` CLI/browser UI requires a separate Node `^22.23.4 || ^24.22.1 || >=26.12.1` runtime. See [setup, protocol examples, Inspector instructions and Phase 6B mapping](docs/MCP.md).

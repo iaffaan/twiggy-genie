@@ -87,3 +87,7 @@ Cities are Bengaluru, Mumbai, Delhi, Hyderabad, Chennai and Pune. Budget is inte
 ## Database trust boundary
 
 See [database provisioning](DATABASE.md) and [live checks](TESTING.md). Express derives the application UUID from verification, checks active state and expiration and constrains queries by that owner. Prisma uses the restricted login. Each transaction sets only the relevant subject, owner or digest with parameterized [transaction-local settings](https://www.postgresql.org/docs/current/sql-set.html). RLS checks these against row keys. Prisma has no automatic Auth identity. A party controlling arbitrary SQL as the runtime login could set those values. Protect this credential and continue enforcing application ownership.
+
+## Phase 6A · evaluation-only MCP adapter
+
+REST and [MCP](MCP.md) share evaluationIdentity and the same hashed token lookup, expiry, revocation, active owner and RLS context. MCP requires one Authorization bearer on every protected exchange. A cookie, query parameter, registered JWT or session identifier cannot substitute. REST retains its existing registered session and origin rules. Future registered MCP clients require a separate intended-use, audience, issuer, scope and expiry review. The organizer bearer flow does not advertise OAuth.

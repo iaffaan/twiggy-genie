@@ -1,3 +1,4 @@
+import { mcpEndpoint } from "./mcp/http.js";
 import { orderRoutes } from "./orders.js";
 import { cartRoutes } from "./cart.js";
 import { commerceRoutes } from "./commerce.js";
@@ -52,6 +53,7 @@ export function createApp(
     next();
   });
   app.use(helmet());
+  app.all("/mcp", ...mcpEndpoint(config, version, services?.repo));
   app.use(
     cors({
       origin: [config.WEB_ORIGIN],

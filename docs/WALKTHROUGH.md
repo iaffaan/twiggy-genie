@@ -104,3 +104,13 @@ The owner used a Bengaluru vegetarian evaluation profile excluding peanuts, with
 The owner independently ran 246 passing tests and exercised the evaluation lifecycle on port 4000, including cancellation races, foreign access denial, delivery, receipt and history. Codex separately verified restart recovery by keeping one synthetic order locked while its backend was down and checking that only the replacement advanced it. See [the separate test records](TESTING.md). Live registered-cookie tracking and cancellation remain unverified.
 
 During the `P5C-002` final audit, Google Antigravity independently re-verified the entire Phase 5C implementation, confirmed no interrupted or incomplete work remained, added the requirement traceability matrix in [ORDER_LIFECYCLE.md](ORDER_LIFECYCLE.md), and passed all `254` automated tests, builds, catalogue parity, migration checksums, and runtime isolation checks before publishing the Phase 5C checkpoint.
+
+## Phase 6A · How an assistant discovers capabilities
+
+A REST client already knows which URL to call. An MCP client can first ask what a server offers, then read each tool's description and input schema. In Twiggy the SDK handles those messages on one HTTP path. Streamable HTTP works across machines and lets the server return one JSON result or stream messages related to the request.
+
+The assistant cannot prove who is speaking by including a user ID. Express verifies the bearer on every exchange, finds the owner in the restricted store and gives that request its own immutable identity. Two assistants can ask at the same time without sharing an owner. Losing access to one token leaves the other usable.
+
+Try the [local check](MCP.md). An empty tool list is correct for this checkpoint. Future adapters will call the same commerce services as the REST routes. An assistant may propose a dish, but the service checks allergies and ownership. Above INR 2,000 a model's claim of consent is insufficient. The proposed additional approval must come from a separate trusted human action.
+
+The owner independently ran `npm.cmd run verify` (`274` tests) and `npm.cmd run test:mcp -- 46161` (both protocol modes, empty tools, concurrent access, independent revocation; no owner Inspector check claimed). During `P6A-002`, Google Antigravity independently re-verified the implementation, ran `npm.cmd run test:mcp -- 46162` and interim `@modelcontextprotocol/inspector@1.0.9 --cli` checks (`unauth` rejected, `auth` returned `{"tools":[]}`), and documented why warm lookups take `~1.1–1.4 s` (`6` sequential Frankfurt database round trips in `store.evaluation` with zero caching, `DEC-071`).
