@@ -1,14 +1,7 @@
 import { randomBytes, createHash } from "node:crypto";
-import type { Evaluation } from "@twiggy/shared";
+import { cityCentres } from "@twiggy/shared";
 export const lifetime = 24 * 60 * 60 * 1000;
-export const centres: Record<Evaluation["city"], [number, number]> = {
-  Bengaluru: [12.968013, 77.587095],
-  Mumbai: [19.058968, 72.878222],
-  Delhi: [28.622484, 77.214566],
-  Hyderabad: [17.389228, 78.48036],
-  Pune: [18.51159, 73.874473],
-  Chennai: [13.06893, 80.274672],
-};
+export const centres = cityCentres;
 export const opaque = /^tg_eval_[\w-]{43}$/;
 export const jwt = /^[\w-]+\.[\w-]+\.[\w-]+$/;
 export function digest(token: string) {

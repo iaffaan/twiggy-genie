@@ -111,6 +111,8 @@ const changes: [string, string, (db: State) => void][] = [
     "LOCATION_UNAVAILABLE",
     (d) => {
       d.user.address.city = "Delhi";
+      d.user.address.lat = 28.622484;
+      d.user.address.lng = 77.214566;
       d.user.profile.city = "Delhi";
     },
   ],

@@ -35,6 +35,8 @@ const messages = new Map(
     PROFILE_INCOMPLETE: "Complete your profile before adding items.",
     IDENTITY_UNAVAILABLE: "Please sign in again.",
     LOCATION_UNAVAILABLE: "Check your delivery city.",
+    DELIVERY_LOCATION_UNSERVICEABLE:
+      "Your saved delivery coordinates are outside the supported city service area. Update your profile address.",
     CART_ITEM_NOT_FOUND: "The item is absent from this cart.",
     CART_ITEM_UNAVAILABLE: "Review unavailable items in your cart.",
     DISH_NOT_FOUND: "No accessible dish.",
@@ -52,7 +54,7 @@ const messages = new Map(
     ADDRESS_CHANGED: "Destination changed. Review a fresh preview and confirm again.",
     PRICE_CHANGED: "Order terms changed. Review a fresh preview and confirm again.",
     HIGH_VALUE_APPROVAL_REQUIRED:
-      "Independent approval above INR 2000 is required and unavailable through this bearer connection.",
+      "Independent approval above INR 2000 is required. Registered users must complete approval on the Twiggy /approve page; evaluation bearer connections cannot self-approve.",
     HIGH_VALUE_APPROVAL_EXPIRED:
       "Approval expired. Request a fresh preview and independent approval.",
     INVALID_ORDER_ID: "Provide a valid order identifier.",

@@ -1,22 +1,28 @@
-import type { Eligibility, Profile, Search } from "@twiggy/shared";
+import {
+  DEFAULT_CITY_SERVICE_RADIUS_KM,
+  haversineDistanceKm,
+  type Eligibility,
+  type Profile,
+  type Search,
+} from "@twiggy/shared";
 export type Point = { lat: number; lng: number };
-export type Policy = { speedKmh: number; feePerStartedKm: number };
-export const baseline: Readonly<Policy> = { speedKmh: 20, feePerStartedKm: 0 };
+export type Policy = { speedKmh: number; feePerStartedKm: number; maxServiceRadiusKm?: number };
+export const baseline: Readonly<Policy> = {
+  speedKmh: 20,
+  feePerStartedKm: 0,
+  maxServiceRadiusKm: DEFAULT_CITY_SERVICE_RADIUS_KM,
+};
+export function readServiceRadiusKm(env: Record<string, string | undefined> = process.env): number {
+  const raw = env.MAX_SERVICE_RADIUS_KM;
+  if (raw === undefined || raw === "") return DEFAULT_CITY_SERVICE_RADIUS_KM;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 1 || n > 200) {
+    throw new Error("Invalid MAX_SERVICE_RADIUS_KM configuration (expected 1..200)");
+  }
+  return n;
+}
 export function distance(a: Point, b: Point) {
-  for (const p of [a, b])
-    if (
-      !Number.isFinite(p.lat) ||
-      !Number.isFinite(p.lng) ||
-      Math.abs(p.lat) > 90 ||
-      Math.abs(p.lng) > 180
-    )
-      throw new RangeError("Invalid coordinates");
-  const rad = Math.PI / 180;
-  const dLon = (b.lng - a.lng) % 360;
-  const h =
-    Math.sin(((b.lat - a.lat) * rad) / 2) ** 2 +
-    Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin((dLon * rad) / 2) ** 2;
-  return 2 * 6371 * Math.asin(Math.sqrt(Math.min(1, Math.max(0, h))));
+  return haversineDistanceKm(a, b);
 }
 function unit(x: number) {
   if (!Number.isSafeInteger(x) || x < 0) throw new RangeError("Expected nonnegative integer");

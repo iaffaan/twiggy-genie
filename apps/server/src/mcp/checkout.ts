@@ -70,7 +70,7 @@ export function checkoutTools(orders = checkout()): RegisterTools {
             requiresHighValueApproval,
           } = preview;
           const confirmationInstructions = requiresHighValueApproval
-            ? "Independent approval is required above INR 2000. This bearer connection cannot complete it."
+            ? "Independent approval is required above INR 2000. Registered users must approve in the trusted Twiggy browser page (/approve). Evaluation bearer connections cannot self-approve."
             : "Show this preview and wait for explicit user confirmation before calling place_order. If it expires, preview and ask again.";
           const data = previewOutput.parse({
             ...summary(preview),

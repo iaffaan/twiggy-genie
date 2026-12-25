@@ -832,3 +832,45 @@ flowchart LR
 | `mcp/lifecycle.ts` `cancel_order` | `orderId`, `reason?`, `idempotencyKey?` | `CANCELLED` summary with `previousStatus`, `simulated: true` | Calls `lifecycle.cancelOrder(context.user, orderId, body, key)` | Atomic `UPDATE` + `order_events` + optional `replay("cancel")` | `ORDER_ALREADY_CANCELLED`, `ORDER_ALREADY_DELIVERED`, `ORDER_NOT_CANCELLABLE`, `IDEMPOTENCY_CONFLICT`, `ORDER_STATE_CHANGED` |
 | `mcp/results.ts` `toolFailure` | Caught domain/unexpected error | `isError: true`, text JSON + `_meta.error` | `invoke` catch block | None | Fixed messages for 8 lifecycle codes; unknown → `INTERNAL_ERROR` |
 | `scripts/verify-mcp-lifecycle.mjs` `verifyLifecycle` | Port `46170`, `SIMULATOR_ENABLED=true` | Timing samples & exit code | `verify-mcp.mjs --lifecycle` | `2` synthetic orders (`1` `DELIVERED`, `1` `CANCELLED`), revokes `2` tokens | Throws stage name without secrets |
+
+## High-value browser approval flow
+
+### P6B2C-001 session · Google Antigravity (Gemini Helium, Extra High) · 2026-12-25
+
+- Files created — `apps/web/src/app/(account)/approve/page.tsx`, `tests/high-value-approval.test.ts`.
+- Files modified — `packages/shared/src/checkout.ts`, `packages/commerce/src/checkout/service.ts`, `apps/server/src/orders.ts`, `apps/server/src/mcp/{results,checkout}.ts`, `apps/web/src/app/(account)/profile/page.tsx`, `tests/checkout-fixture.ts`, and docs listed in [CHANGELOG.md](CHANGELOG.md).
+- Decisions — `DEC-086`, `DEC-087`. Zero new dependencies, zero schema edits, zero migrations.
+
+```mermaid
+flowchart TD
+  Preview[High-value preview > INR 2000] --> MCP[MCP place_order returns HIGH_VALUE_APPROVAL_REQUIRED]
+  Preview --> Browser[Registered user opens /approve - zero URL params]
+  Browser --> Load[GET /api/orders/approvals/pending cookie + no-store]
+  Load -->|401| SignIn[Link to /login]
+  Load -->|none/expired/invalidated| Notice[Safe status panel, zero mutation]
+  Load -->|pending/challenged| Show[Display items, fee, total, safe city/label, IST expiry]
+  Show -->|Reject POST| Reject[POST /api/orders/approvals/reject]
+  Reject --> Invalidate[Set invalidated=now, cart unchanged]
+  Show -->|Approve POST + email/password| Reauth[Fresh Supabase login, verify subject, logout temp session]
+  Reauth -->|mismatch or fail| Deny[403/409, approval not recorded]
+  Reauth -->|match| Tx[locked owner 1,2 + full snapshot() + atomic updateMany approved=now]
+  Tx --> Approved[APPROVED state persisted on refresh]
+  Approved --> Place[Registered session calls POST /api/orders with confirmationId]
+  Place --> Done[PLACED order, cart cleared, approval single-use consumed]
+```
+
+| File and function | Purpose and inputs | Returns | Storage and side effects | Errors |
+| --- | --- | --- | --- | --- |
+| `apps/web/src/app/(account)/approve/page.tsx` `ApprovePage` | Clean `/approve` browser UI | Responsive accessible page | Calls `pending`/`approve`/`reject` with `credentials: "include"`; never approves on load or `GET` | Handles 401, 403, 409, 429, network errors |
+| `apps/server/src/orders.ts` `GET /approvals/pending` | Registered cookie, optional `WEB_ORIGIN` | Safe summary or `NONE`/`EXPIRED`/`INVALIDATED` | Read-only under owner locks; omits `confirmationId`, `challengeId`, `address.text`/coords | `401`, `403` (bearer/origin) |
+| `apps/server/src/orders.ts` `POST /approvals/approve` | `{ previewId, amount, email, password }` | `APPROVED` summary | Shared `10/min` rate limit, CSRF `WEB_ORIGIN`, fresh Supabase login/verify/logout, calls `approvePending` | `400`, `401`, `403`, `409`, `429` |
+| `apps/server/src/orders.ts` `POST /approvals/reject` | `{ previewId }` | `REJECTED` | Shared `10/min` rate limit, CSRF `WEB_ORIGIN`, calls `rejectPending` | `400`, `401`, `403`, `404`, `409`, `429` |
+| `packages/commerce/src/checkout/service.ts` `pendingApproval`, `approvePending`, `rejectPending` | Identity + proof (`browserApprovalProofInput`) + verified `subject` | Typed discriminated/response schemas | Full `snapshot()` revalidation, conditional `updateMany` inside `locked()`; cart untouched on approve/reject | `INVALID_CONFIRMATION`, `INVALID_APPROVAL`, `INVALID_APPROVAL_STATE`, `PREVIEW_INVALIDATED`, `CONFIRMATION_ALREADY_USED`, expiry |
+
+### P6B2C-002 finalization · Google Antigravity (Gemini Helium, High) · 2026-12-25
+
+- `apps/web/src/app/(account)/approve/page.tsx`: removed three duplicate `" IST"` suffixes and raw `({state.expiresAt})` UTC text (`DEC-088`).
+- `packages/shared/src/location.ts` (new, re-exported by `packages/shared/src/index.ts`): single source of truth for `cityCentres` (reused by `apps/server/src/auth/tokens.ts`), `DEFAULT_CITY_SERVICE_RADIUS_KM = 50`, `isValidCoordinates`, `haversineDistanceKm`, `isServiceableCityLocation`.
+- `packages/commerce/src/policy.ts`: reuses `haversineDistanceKm`, adds `readServiceRadiusKm()` (`MAX_SERVICE_RADIUS_KM` bounds `1..200`).
+- `packages/commerce/src/index.ts` `catalogue()`, `cart/validation.ts` `hasServiceableDeliveryLocation` / `validateProfileForCartMutation` / `checkDishSafety`, `cart/pricing.ts` `calculateDeliveryForCart` / `buildCartResponse`, `apps/server/src/auth/routes.ts` `PATCH /api/profile`, and `apps/server/src/mcp/results.ts`: enforce `422 DELIVERY_LOCATION_UNSERVICEABLE` while keeping address recovery and stale cart `remove`/`clear` working (`DEC-089`).
+- Documented Phase 7A server-side registered-user MCP delegation proposal (`DEC-090`). Zero DB migrations or new dependencies.

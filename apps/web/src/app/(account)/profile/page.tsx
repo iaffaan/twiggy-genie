@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { cities, preferences, allergens, profileSchema, type Profile } from "@twiggy/shared";
@@ -82,11 +83,16 @@ export default function ProfilePage() {
     );
   return (
     <section className="panel">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-4">
         <h1>Your profile</h1>
-        <button disabled={busy} className="font-bold text-orange-800" onClick={logout}>
-          Sign out
-        </button>
+        <div className="flex items-center gap-4">
+          <Link className="text-sm font-bold text-orange-800 no-underline" href="/approve">
+            Approvals
+          </Link>
+          <button disabled={busy} className="font-bold text-orange-800" onClick={logout}>
+            Sign out
+          </button>
+        </div>
       </div>
       <p>
         {user.complete

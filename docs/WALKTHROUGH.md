@@ -161,3 +161,13 @@ The owner independently ran `test:mcp -- 46167`, `test:mcp:commerce -- 46167`, `
 6. **All eight MCP tools together:** `search_restaurants` → `get_menu` → `add_to_cart` → `view_cart` → `preview_order` → `place_order` → `track_order` → `cancel_order`. No real payment or refund is ever processed in this simulation.
 
 At `P6B2B-002`, the owner independently passed `npm.cmd run test:mcp:lifecycle -- 46170` (`2` synthetic orders, `2/2` tokens revoked, `0` leftovers from earlier interrupted attempts). Owner Inspector browser verification of `track_order`/`cancel_order`, external high-value approval (`6B-2C`), Gemini AI, web UI, SSE, and public HTTPS remain future milestones.
+
+## Why high-value orders require extra approval · P6B2C-001
+
+1. **Ordinary vs high-value orders:** Orders up to `INR 2,000` require one explicit confirmation after reviewing `preview_order`. Orders strictly above `INR 2,000` (such as 8 servings at `INR 2,176`) require a second, independent human approval.
+2. **Why a model-generated confirmation is unsafe:** An AI assistant (or prompt injection) could invent `approved: true` or repeat a tool call. The backend strictly rejects forged flags and requires proof bound to the exact owner, preview, cart version, address, profile, amount, and expiry.
+3. **How `/approve` works for registered accounts:** The registered user opens `http://localhost:3000/approve` (no secrets in the URL), reviews the exact itemized total and warning, and deliberately clicks **Approve** after re-entering their account password (or **Reject** to cancel the preview without touching the cart).
+4. **How replay protection works:** The database allows approval and consumption only once, checks that `approved < expires`, and revalidates prices/cart/address/restrictions before placing the order. Changing anything in the cart invalidates the approval.
+5. **Why evaluation-only identities stay blocked:** Temporary evaluation bearer tokens have no registered account or out-of-band authenticator, so they cannot prove independent human approval. Blocking them above `INR 2,000` avoids fake evaluator bypasses.
+
+At `P6B2C-002`, the owner genuinely verified `/approve` end-to-end with a registered Supabase account (reject preserving cart, fresh reauth, `PLACED`, auto-clear, replay rejected, empty `/approve` on refresh). Duplicate `IST` wording was fixed (`DEC-088`), and `50 km` city serviceability validation (`DELIVERY_LOCATION_UNSERVICEABLE`, `DEC-089`) prevents unrealistic out-of-city delivery estimates while letting users fix saved addresses or clear stale carts. Next milestone: **Phase 7A** server-side registered-user MCP delegation (`DEC-090`) and Gemini integration.

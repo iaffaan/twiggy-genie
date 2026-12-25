@@ -1701,3 +1701,103 @@ Append every meaningful technology, library choice or installation, algorithm, a
 - Affected files — `scripts/verify-mcp-lifecycle.mjs`, `scripts/verify-mcp.mjs`, `package.json`, `docs/TESTING.md`
 - Verification method — `test:mcp:lifecycle -- 46170` PASS (`No outstanding issued tokens`), read-only hosted audit (`10/10` tokens revoked, `duplicateEvents: 0`, `7/7` checksums match).
 - Related decisions — DEC-059, DEC-071, DEC-076, DEC-079
+
+## DEC-086 · Zero-migration registered-user browser approval screen (/approve)
+
+- Decision ID — DEC-086
+- Date — 2026-12-25
+- Agent — Google Antigravity (Model: Gemini Helium, Reasoning effort: Extra High)
+- Development phase — 6B-2C
+- Status — Accepted
+- Problem — Provide a real, secure, human-facing approval path for high-value orders (`> INR 2,000`) before the Saturday evening submission deadline without introducing risky custom OAuth, WebAuthn/passkey infrastructure, new dependencies, or database migrations.
+- Context — Existing `order_previews` already stores `confirmed`, `challenge`, `approved`, `consumed`, and `invalidated` with PostgreSQL CHECK constraints and RLS (`preview_transition`). `POST /api/orders/confirm` and `/api/orders/approve` already implement fresh Supabase password reauthentication for registered cookie sessions, but there was no browser UI or safe read/reject API for reviewing the pending high-value preview.
+- Selected approach — Add three cookie-only, `WEB_ORIGIN`-checked, rate-limited endpoints (`GET /api/orders/approvals/pending`, `POST /api/orders/approvals/approve`, `POST /api/orders/approvals/reject`) reusing `order_previews` and `snapshot()` revalidation, plus a minimal responsive Next.js `/approve` page with zero URL query parameters, deliberate Approve (fresh Supabase email/password reauth) and Reject actions. Never send `confirmationId` or `challengeId` to the browser or in URLs. Share one `10/min` rate-limit instance across `/approve`, `/approvals/approve`, and `/approvals/reject`.
+- Alternatives considered — Full WebAuthn/passkey pairing + custom OAuth AS (`DEC-070`), MCP elicitation (host-dependent, still LLM/host-mediated), or evaluation bearer-only self-approval.
+- Why this approach was selected — Smallest genuinely secure design that satisfies independent human verification for registered accounts, reuses existing PostgreSQL CHECK/RLS constraints verbatim, adds zero dependencies and zero migrations, and avoids any security shortcut before the deadline.
+- Why other approaches were rejected — WebAuthn/OAuth pairing requires multi-day schema/RP/recovery work; elicitation cannot anchor credentials independently; evaluation self-approval violates `DEC-053`.
+- Advantages — Complete end-to-end UI + backend high-value approval, single-use atomic approval bound to full snapshot/cart/version/address/profile/amount/expiry, safe rejection preserving cart, zero secrets in URLs or React state.
+- Disadvantages — Evaluation bearer-only MCP clients remain unable to self-approve above INR `2,000` (`K23`, `K28`). Password reauth proves credential control rather than visual attestation.
+- Trade-offs and security implications — Evaluation bearers receive `403 REAUTHENTICATION_REQUIRED` on all three routes. A bearer cannot pair or bind itself to a registered user. Live real-Supabase `/approve` verification still requires owner interactive participation.
+- Affected files — `packages/shared/src/checkout.ts`, `packages/commerce/src/checkout/service.ts`, `apps/server/src/orders.ts`, `apps/web/src/app/(account)/approve/page.tsx`, `apps/web/src/app/(account)/profile/page.tsx`, `tests/checkout-fixture.ts`, `tests/high-value-approval.test.ts`
+- Verification method — `npm.cmd run verify` (`330/330` tests including `high-value-approval.test.ts`, Next.js `/approve` build), `db:migrate:status`/`db:verify`/`test:runtime`, live `46171` (`unauth [401,401,401]`, `evalBearer [403,403,403]`).
+- Related decisions — DEC-046, DEC-049, DEC-053, DEC-070
+
+## DEC-087 · Split browser approval proof schema and preserve fail-closed evaluation boundary
+
+- Decision ID — DEC-087
+- Date — 2026-12-25
+- Agent — Google Antigravity (Model: Gemini Helium, Reasoning effort: Extra High)
+- Development phase — 6B-2C
+- Status — Accepted
+- Problem — Express must validate `{ previewId, amount, email, password }`, strip credentials before calling `@twiggy/commerce`, and return clear actionable guidance when evaluation bearer-only MCP hosts hit `HIGH_VALUE_APPROVAL_REQUIRED`.
+- Context — Initial `approvePending` parsed `browserApprovalInput` after `email`/`password` were stripped, causing `409 INVALID_APPROVAL` until caught by `tests/high-value-approval.test.ts`.
+- Selected approach — Split `browserApprovalProofInput` (`{ previewId, amount }`) from `browserApprovalInput` (`browserApprovalProofInput.extend(loginSchema.shape)`), matching the existing `approvalInput` / `reauthenticationInput` pattern. Update `HIGH_VALUE_APPROVAL_REQUIRED` and `preview_order` `confirmationInstructions` to reference `/approve` for registered users while explicitly stating evaluation bearer connections cannot self-approve. Preserve exact **8** MCP tools and zero evaluator bypasses.
+- Alternatives considered — Passing raw credentials into `@twiggy/commerce`, relaxing strict schema validation, or adding a mandatory 9th MCP approval tool.
+- Why this approach was selected — Keeps credentials strictly in the Express auth adapter boundary, preserves strict Zod validation, and gives hosts clear honest error guidance without altering the 8-tool MCP contract.
+- Why other approaches were rejected — Credentials do not belong in commerce services; extra tools break contract simplicity; evaluator bypasses violate `DEC-053`.
+- Advantages — Clean separation of concerns, zero secret leakage into commerce layer, consistent Zod schema design.
+- Disadvantages — None beyond the intentional fail-closed evaluation-bearer limitation.
+- Trade-offs and security implications — Forged flags (`approved`, `highValueApproved`, `confirmedTwice`, `skipApproval`, `requiresHighValueApproval`) remain rejected before dispatch on both REST and MCP.
+- Affected files — `packages/shared/src/checkout.ts`, `packages/commerce/src/checkout/service.ts`, `apps/server/src/mcp/{results,checkout}.ts`, `tests/high-value-approval.test.ts`
+- Verification method — `npm.cmd run verify` (`330/330`), live `46171` `test:mcp` & `test:mcp:checkout`.
+- Related decisions — DEC-053, DEC-078, DEC-080, DEC-086
+
+## DEC-088 · Remove duplicate IST suffix and raw UTC expiry from customer approval UI
+
+- Decision ID — DEC-088
+- Date — 2026-12-25
+- Agent — Google Antigravity (Model: Gemini Helium, Reasoning effort: High)
+- Development phase — 6B-2C
+- Status — Accepted
+- Problem — Owner testing on `/approve` observed `"25 Dec 2026, 11:42 IST IST"` and raw UTC ISO timestamps inside customer-facing warning copy.
+- Context — `formatCustomerTime()` in `packages/shared/src/time.ts` uses `Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", timeZoneName: "short" })`, which already appends `IST`. `/approve` appended `" IST"` again in three places and printed `({state.expiresAt})`.
+- Selected approach — Remove all three appended `" IST"` suffixes and the raw `({state.expiresAt})` text in `apps/web/src/app/(account)/approve/page.tsx`, relying solely on `formatCustomerTime()`. Keep UTC `timestamptz(3)` storage and ISO 8601 `Z` API serialization unchanged.
+- Alternatives considered — Stripping `timeZoneName` from `formatCustomerTime()` or adding fixed `+05:30` offset math.
+- Why this approach was selected — Keeps one authoritative timezone formatter across the whole app with proper IANA `Asia/Kolkata` handling and zero offset hacks.
+- Why other approaches were rejected — Stripping `timeZoneName` forces every caller to remember to append `"IST"`; fixed offsets ignore standard IANA conventions.
+- Advantages — Single clean `IST` label, zero raw UTC clutter in customer prose, zero API contract breaks.
+- Disadvantages — None.
+- Trade-offs and security implications — Display-only change; expiry checks continue comparing UTC instants server-side.
+- Affected files — `apps/web/src/app/(account)/approve/page.tsx`, `tests/serviceability-time.test.ts`
+- Verification method — `tests/serviceability-time.test.ts` (single `IST` label, exact IST conversion, midnight rollover, static source guard) + Next.js build.
+- Related decisions — DEC-065, DEC-086
+
+## DEC-089 · Dataset-grounded 50 km city delivery serviceability policy
+
+- Decision ID — DEC-089
+- Date — 2026-12-25
+- Agent — Google Antigravity (Model: Gemini Helium, Reasoning effort: High)
+- Development phase — 6B-2C
+- Status — Accepted
+- Problem — Owner testing revealed a registered profile with city `"Bengaluru"` and coordinates from another unsupported city yielded `4,360` travel minutes (~`1,453 km`) instead of failing serviceability.
+- Context — Geographic analysis of all `120` restaurants in `data/restaurants.json` shows max distance from each city centre is `12.23 km` (Chennai; Bengaluru `10.29`, Mumbai `12.01`, Delhi `8.90`, Hyderabad `11.34`, Pune `8.87`), while minimum inter-city centre distance is `121.3 km` (Mumbai–Pune).
+- Selected approach — Add browser-safe `packages/shared/src/location.ts` exporting `cityCentres` (single source reused by `apps/server/src/auth/tokens.ts`), `DEFAULT_CITY_SERVICE_RADIUS_KM = 50`, `isValidCoordinates`, `haversineDistanceKm`, and `isServiceableCityLocation`. Add `readServiceRadiusKm()` (`MAX_SERVICE_RADIUS_KM`, bounds `1..200`) in `packages/commerce/src/policy.ts`. Return `422 DELIVERY_LOCATION_UNSERVICEABLE` on `PATCH /api/profile` (invalid new coords; recovering invalid saved addresses still succeeds), `catalogue()`, cart mutations (`add`/`set`/`replace`), and checkout `preview`/`place`. Mark stale unserviceable carts `etaMinutes: null`, `checkoutEligible: false` while still allowing `remove`/`clear`. Also reject restaurants beyond `radiusKm` during cart delivery calculation. Zero external geocoding or paid dependencies.
+- Alternatives considered — Hardcoding tight `15 km` radius, trusting city string only, calling external geocoding APIs, or silently overwriting user addresses.
+- Why this approach was selected — `50 km` is `> 4×` the farthest dataset restaurant (`12.23 km`) and `< 0.5×` the closest inter-city gap (`121.3 km`), preserving all 6 cities, evaluation defaults, and metro suburbs while deterministically rejecting mismatched/unsupported cities.
+- Why other approaches were rejected — Tight `15 km` risks rejecting legitimate suburbs; external geocoding adds cost/latency/keys; silent address rewriting violates user consent.
+- Advantages — Shared single source of truth, zero new deps, zero migrations, full recovery path for invalid saved addresses.
+- Disadvantages — Circular city-radius approximation rather than real municipal boundaries (future Phase 8 map picker / optional geolocation can improve UX).
+- Trade-offs and security implications — Prevents unrealistic ETA/fee calculations and out-of-area orders across REST, cart, checkout, and MCP (`results.ts`). Does not modify existing historical order snapshots or datasets.
+- Affected files — `packages/shared/src/{location,index}.ts`, `packages/commerce/src/{policy,index,cart/validation,cart/pricing}.ts`, `apps/server/src/{auth/routes,auth/tokens,mcp/results}.ts`, `tests/{checkout-fixture,checkout,commerce,mcp-checkout,mcp-commerce,serviceability-time}.test.ts`
+- Verification method — `tests/serviceability-time.test.ts` (all 6 centres, all 120 real dataset restaurants, invalid/mismatched/unsupported coords, recovery, removal, env bounds) + `npm.cmd run verify` (`334/334`).
+- Related decisions — DEC-029, DEC-034, DEC-046, DEC-086
+
+## DEC-090 · Recommended Phase 7A server-side registered-user MCP delegation architecture
+
+- Decision ID — DEC-090
+- Date — 2026-12-25
+- Agent — Google Antigravity (Model: Gemini Helium, Reasoning effort: High)
+- Development phase — 6B-2C (architecture preparation for 7A)
+- Status — Proposed
+- Problem — Phase 7 Genie must invoke the existing 8 MCP tools using the **same** authenticated registered user's identity, profile, cart, and order history without creating a separate evaluation identity and without exposing Supabase JWTs or credentials to Gemini.
+- Context — Today `/mcp` accepts opaque evaluation bearers only (`DEC-067`), while registered users authenticate via HttpOnly `tg_access`/`tg_refresh` cookies.
+- Selected approach (recommended for Phase 7A) — Issue a **short-lived (e.g., 5 min), opaque, SHA-256-hashed, audience-scoped (`mcp:twiggy`), revocable delegation token** server-side inside the Genie API route for the verified registered browser session (stored in a small additive `mcp_delegations` table with RLS, `userId`, `scope`, `expiresAt`, `revokedAt`). Bind MCP requests to `aud="mcp:twiggy"`, keep the token strictly inside the trusted server-side MCP client (never sent to the browser or Gemini prompt/history), immediately revoke when the chat turn ends or user logs out, and preserve the existing `tg_eval_` bearer contract for automated evaluations. Do **not** let delegation tokens bypass `/approve` high-value reauthentication (`> INR 2,000`).
+- Alternatives considered — Forwarding raw Supabase JWTs to `/mcp` or Gemini, minting a temporary `tg_eval_` identity per registered user, or bypassing `/mcp` altogether.
+- Why this approach was selected — Keeps one identity, cart, and order history per registered user, avoids custom OAuth AS complexity, prevents long-lived credential exposure, and retains immediate revocation and strict RLS.
+- Why other approaches were rejected — Minting `tg_eval_` splits user state across two identities; forwarding raw Supabase JWTs widens blast radius and leaks session tokens; bypassing `/mcp` violates the hackathon MCP contract.
+- Advantages — Clean least-privilege boundary, zero model-visible secrets, preserves existing 8-tool MCP contract and eval flow.
+- Disadvantages — Requires one small additive migration and security review in Phase 7A.
+- Trade-offs and security implications — Delegation tokens authorize tool calls only — high-value approval (`> INR 2,000`) still requires `/approve` fresh password reauthentication.
+- Affected files — Documentation only (`docs/DECISION.md`, `docs/AUTHENTICATION.md`, `docs/MCP.md`, `docs/HANDOFF.md`, `docs/DEVELOPMENT_PLAN.md`)
+- Verification method — Design proposal only; not implemented in Phase 6B-2C.
+- Related decisions — DEC-053, DEC-067, DEC-070, DEC-086

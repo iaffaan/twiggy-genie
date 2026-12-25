@@ -104,3 +104,15 @@ P5B-002 leaves that design open. Ordinary consent relies on the host and cannot 
 Only preview and placement are exposed for orders over MCP. An ordinary host displays the summary and waits for the user to agree to that exact version, destination, fee, total and ETA. A confirmation does not record approval during preview. Above INR 2,000 the bearer receives HIGH_VALUE_APPROVAL_REQUIRED. The adapter never invokes confirm or approve. The existing registered challenge path remains separate. External completion is pending Phase 6B-2C under DEC-053 and DEC-070. See the [transaction flow](FLOW.md#checkout-adapter-flow) and [test record](TESTING.md#checkout-powershell).
 
 `P6B2A-002` (Google Antigravity, 2026-12-25) independently audited the checkout adapter, confirmation binding, single-use update, high-value refusal and rollback/replay paths; verified `315/315` automated tests, live `46168` checks (`1` synthetic INR `272` purchase, `21/21` tokens revoked), and recorded owner's `46167` SDK + Inspector v2.20.0 browser UI verification (Scenarios A–J). See [TESTING.md](TESTING.md#phase-6b-2a--p6b2a-002--google-antigravity--2026-12-25).
+
+## Phase 6B-2C registered browser approval (`/approve`)
+
+Registered cookie sessions can now review and deliberately approve or reject pending high-value previews (`> INR 2,000`) at `/approve` backed by:
+
+- `GET /api/orders/approvals/pending` — safe display projection (no `confirmationId`, `challengeId`, `address.text`, or coordinates); reports `NONE`, `EXPIRED`, `INVALIDATED`, `PENDING`, `CHALLENGED`, or `APPROVED`.
+- `POST /api/orders/approvals/approve` — cookie + exact `WEB_ORIGIN` + shared `10/min` rate limiter + fresh Supabase password reauthentication (`subject` match + mandatory temp-session logout) + full `snapshot()` revalidation + atomic single-use `updateMany`.
+- `POST /api/orders/approvals/reject` — invalidates the pending preview atomically without modifying the cart.
+
+Existing `POST /api/orders/confirm` + `POST /api/orders/approve` remain unchanged. Evaluation bearer-only MCP clients remain strictly fail-closed above INR `2,000` with zero bypass (`DEC-086`, `DEC-087`, `K23`).
+
+At `P6B2C-002` (2026-12-25), the owner genuinely verified `/approve` end-to-end with a registered Supabase account (reject preserving cart, fresh password reauth & approval, `POST /api/orders` `200 PLACED`, auto-clear, replay rejected, empty `/approve` on refresh). Duplicate `IST` display was fixed (`DEC-088`), and `50 km` city delivery serviceability (`DELIVERY_LOCATION_UNSERVICEABLE`) now gates profile updates, discovery, cart mutations, and checkout (`DEC-089`).

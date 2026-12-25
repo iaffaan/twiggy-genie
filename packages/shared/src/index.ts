@@ -22,3 +22,4 @@ export * from "./checkout.js";
 export * from "./lifecycle.js";
 
 export * from "./time.js";
+export * from "./location.js";

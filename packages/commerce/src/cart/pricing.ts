@@ -6,11 +6,18 @@ import {
   type CartWarning,
   type Profile,
 } from "@twiggy/shared";
-import { baseline, distance, estimate, price, type Policy } from "../policy.js";
+import {
+  baseline,
+  distance,
+  estimate,
+  price,
+  readServiceRadiusKm,
+  type Policy,
+} from "../policy.js";
 import {
   CartError,
   checkDishSafety,
-  hasValidDeliveryLocation,
+  hasServiceableDeliveryLocation,
   isSupportedPreference,
   normalizeKnownAllergens,
   narrowDiet,
@@ -39,13 +46,17 @@ export function calculateDeliveryForCart(
   etaMinutes: number | null;
   deliveryFee: number;
 } {
-  if (!restaurant || !hasValidDeliveryLocation(profile) || !profile.address) {
+  const radiusKm = policy.maxServiceRadiusKm ?? readServiceRadiusKm();
+  if (!restaurant || !hasServiceableDeliveryLocation(profile, radiusKm) || !profile.address) {
     return { distanceKm: null, travelMinutes: null, etaMinutes: null, deliveryFee: 0 };
   }
   if (restaurant.city !== profile.city) {
     return { distanceKm: null, travelMinutes: null, etaMinutes: null, deliveryFee: 0 };
   }
   const km = distance(profile.address, restaurant);
+  if (km > radiusKm) {
+    return { distanceKm: null, travelMinutes: null, etaMinutes: null, deliveryFee: 0 };
+  }
   const deliveryFee = price(0, km, policy.feePerStartedKm, 1).deliveryFee;
   if (maxPrepMinutes === null) {
     return { distanceKm: km, travelMinutes: null, etaMinutes: null, deliveryFee };
@@ -73,7 +84,10 @@ export function buildCartResponse(
     a.dish_id < b.dish_id ? -1 : a.dish_id > b.dish_id ? 1 : 0,
   );
 
-  const validLocation = hasValidDeliveryLocation(profile);
+  const validLocation = hasServiceableDeliveryLocation(
+    profile,
+    policy.maxServiceRadiusKm ?? readServiceRadiusKm(),
+  );
   const profileComplete = validLocation && isSupportedPreference(profile.diet);
   if (!profileComplete) {
     warnings.push({

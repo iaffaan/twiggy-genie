@@ -214,7 +214,7 @@ const changes: [string, string, (s: State) => void][] = [
     },
   ],
   ["profile revision", "PROFILE_CHANGED", (s) => (s.user.profile.updatedAt = now())],
-  ["destination", "ADDRESS_CHANGED", (s) => (s.user.address.lng = 0.1)],
+  ["destination", "ADDRESS_CHANGED", (s) => (s.user.address.lng = 77.597095)],
   ["allergy", "ALLERGEN_CONFLICT", (s) => (s.user.profile.allergens = ["dairy"])],
   ["extra exclusion", "ALLERGEN_CONFLICT", (s) => (s.cart.extra_allergens = ["dairy"])],
   ["diet", "DIET_RESTRICTED", (s) => (s.user.profile.diet = "jain")],

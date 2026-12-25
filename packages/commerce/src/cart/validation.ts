@@ -2,12 +2,14 @@ import {
   MAX_CART_ITEM_QUANTITY,
   allergens as knownAllergens,
   allergy,
+  isServiceableCityLocation,
+  isValidCoordinates,
   preferences,
   type CartItemReason,
   type Preference,
   type Profile,
 } from "@twiggy/shared";
-import { compatible } from "../policy.js";
+import { compatible, readServiceRadiusKm } from "../policy.js";
 
 export type Allergen = (typeof knownAllergens)[number];
 const knownAllergenSet = new Set<string>(knownAllergens);
@@ -107,10 +109,17 @@ export function hasValidDeliveryLocation(profile: Profile): boolean {
     profile.city &&
     profile.address &&
     profile.address.city === profile.city &&
-    Number.isFinite(profile.address.lat) &&
-    Number.isFinite(profile.address.lng) &&
-    Math.abs(profile.address.lat) <= 90 &&
-    Math.abs(profile.address.lng) <= 180,
+    isValidCoordinates(profile.address),
+  );
+}
+
+export function hasServiceableDeliveryLocation(
+  profile: Profile,
+  maxRadiusKm = readServiceRadiusKm(),
+): boolean {
+  return (
+    hasValidDeliveryLocation(profile) &&
+    isServiceableCityLocation(profile.city, profile.address, maxRadiusKm)
   );
 }
 
@@ -127,6 +136,13 @@ export function validateProfileForCartMutation(profile: Profile) {
       422,
       "LOCATION_UNAVAILABLE",
       "Select a valid delivery address matching your city.",
+    );
+  }
+  if (!hasServiceableDeliveryLocation(profile)) {
+    throw new CartError(
+      422,
+      "DELIVERY_LOCATION_UNSERVICEABLE",
+      "Your saved delivery coordinates are outside the supported city service area.",
     );
   }
   if (!isSupportedPreference(profile.diet)) {
@@ -194,7 +210,7 @@ export function checkDishSafety(
     return { eligible: false, reasons: ["ITEM_UNAVAILABLE"] };
   }
   const reasons: CartItemReason[] = [];
-  if (!hasValidDeliveryLocation(profile) || restaurant.city !== profile.city) {
+  if (!hasServiceableDeliveryLocation(profile) || restaurant.city !== profile.city) {
     reasons.push("LOCATION_UNAVAILABLE");
   }
   if (!restaurant.is_open) {

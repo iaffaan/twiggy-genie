@@ -1,4 +1,4 @@
-# Progress · P6B2B-002
+# Progress · P6B2C-002
 
 Use [ ] pending, [~] in progress, [!] blocked, [x] completed and [v] verified. Verification requires evidence for the specific check.
 
@@ -32,6 +32,8 @@ Use [ ] pending, [~] in progress, [!] blocked, [x] completed and [v] verified. V
 - [v] P6B2A-002 independent audit, owner `46167` SDK + **Inspector v2.20.0 browser UI** (`2025-11-25`, Scenarios A–J), empty-cart summary UX fix (`DEC-081`), `315/315` tests across 12 files, `46168` live SDK/REST/Inspector v2.20.0 CLI (`21/21` tokens revoked, `1` synthetic INR `272` order, `7/7` matching checksums), secret scan and Git checkpoint on `main`. `K23`, `K24`, `K28`, `K29` (public TLS / other clients), `K30` remain open. See [HANDOFF.md](HANDOFF.md).
 - [v] P6B2B-001 `track_order` and `cancel_order` MCP tools (all **8** required production tools registered on `/mcp`), `322/322` tests across 13 files, `db:migrate:status`/`db:verify`/`test:runtime`, live `46169` (`test:mcp`, `test:mcp:commerce`, `test:mcp:checkout`, Inspector v2.20.0 CLI `--strict` `0 errors, 8 warnings across 2 tools`, `0` new warnings), live `46170` (`test:mcp:lifecycle` A–D, `10/10` tokens revoked, `4` synthetic orders total, `duplicateEvents: 0`). Unstaged & uncommitted for owner verification. See [MCP.md](MCP.md#phase-6b-2b-requirement-traceability).
 - [v] P6B2B-002 final review, owner `test:mcp:lifecycle -- 46170` PASS (`2/2` tokens revoked, `2` orders, `0` leftovers from earlier terminal attempts), `322/322` tests, `db:migrate:status`/`db:verify`/`test:runtime`, secret scan and Git checkpoint on `main`. Open: `K23` (6B-2C), `K24`, `K28`, `K29` (owner Inspector browser check of lifecycle tools, HTTPS, external clients), `K30`.
+- [x] P6B2C-001 registered-user browser high-value approval (`/api/orders/approvals/{pending,approve,reject}` + `/approve` Next.js page, zero migrations, zero new deps, `DEC-086`–`DEC-087`). Verified `330/330` tests (14 files), builds, `db:migrate:status`/`db:verify`/`test:runtime`, live `46171` (`test:mcp`, `test:mcp:checkout`, `unauth [401,401,401]`, `evalBearer [403,403,403]`, `5/5` tokens revoked, `1` synthetic order). Live real-Supabase `/approve` browser check awaits owner; evaluation bearer-only MCP stays fail-closed (`K23`, `K28`). Unstaged & uncommitted for review.
+- [v] P6B2C-002 owner genuine registered-user browser approval (`17` scenarios, `D2114` × 8 = INR `2,176` reject + approve + `PLACED`), duplicate `IST IST` fix (`DEC-088`), `50 km` city serviceability guard (`DELIVERY_LOCATION_UNSERVICEABLE`, `DEC-089`), Phase 7A delegation design (`DEC-090`), `334/334` tests across 15 files, full builds, secret scan and Git checkpoint on `main`. Open: eval-bearer external high-value approval (`K23`), `K24`, `K28`, `K29`, `K30`.
 - [ ] Phase 6B-2B tracking and cancellation adapters.
 - [ ] Phase 6B-2C external approval, including enrollment security review and real-host tests.
 - [ ] Phase 7 agent and context.

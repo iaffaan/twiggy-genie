@@ -41,8 +41,8 @@ const cafe = {
   id: restaurantId,
   name: "Curry House",
   city: "Bengaluru",
-  lat: 0,
-  lng: 0,
+  lat: 12.968013,
+  lng: 77.587095,
   cuisine: "Indian",
   rating: 4.5,
   is_open: true,
@@ -263,8 +263,12 @@ it.skipIf(noDataset)(
     }
     for (const id of ["R007", "R023", "R041", "R058", "R077", "R096", "R111", "R118"]) {
       const r = data.restaurants.find((r) => r.id === id)!;
-      a.p.city = z.enum(cities).parse(r.city);
-      a.p.address.city = a.p.city;
+      const city = z.enum(cities).parse(r.city);
+      const [cLat, cLng] = centres[city];
+      a.p.city = city;
+      a.p.address.city = city;
+      a.p.address.lat = cLat;
+      a.p.address.lng = cLng;
       a.p.diet = "nonveg";
       a.p.allergens = [];
       const args = { restaurantId: id, openOnly: false, maxTotal: 5000 };

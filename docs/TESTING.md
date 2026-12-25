@@ -732,3 +732,54 @@ Recorded separately from agent executions. Owner independently executed `npm.cmd
 ### `P6B2B-002` final checkpoint checks
 
 Re-ran `npm.cmd run verify` (`322/322` tests across 13 files, strict `typecheck`, `eslint . --max-warnings 0`, Prettier `format:check`, full builds), `db:migrate:status`, `db:verify`, and `test:runtime`. Zero code changes since `P6B2B-001`; prior live `46169`/`46170` evidence preserved without creating additional synthetic orders.
+
+## Phase 6B-2C · P6B2C-001 · Google Antigravity · 2026-12-25
+
+Zero-migration registered-user browser approval (`/approve` + `/api/orders/approvals/{pending,approve,reject}`) and fail-closed evaluation-bearer high-value enforcement (`DEC-086`, `DEC-087`). Left unstaged and uncommitted for review.
+
+### Automated & database verification
+
+- **`npm.cmd run verify`:** **PASS** (`24 documents, 85 decisions checked` before `DEC-086`–`087`, strict `typecheck` across 5 workspaces including Next.js `/approve`, `eslint . --max-warnings 0`, Prettier `format:check`, **14 test files / 330 tests passed** including 8 new `tests/high-value-approval.test.ts` suites — mocked Supabase provider clearly distinguished from live checks — full builds including Next.js `16.5.3` Turbopack `○ /approve`).
+- **`npm.cmd run db:migrate:status`, `db:verify`, `test:runtime`:** **PASS** (`7/7` matching checksums, `120` restaurants, `3,000` dishes, `6` cities unchanged; RLS, immutability, duplicates, pooled reuse).
+
+### Live verification (`127.0.0.1:46171`, `SIMULATOR_ENABLED=false`, drained exit `0`)
+
+- `npm.cmd run test:mcp -- 46171`: **PASS** (8 tools, 2025/2026 discovery, revocation, `No outstanding issued tokens`). Ms: `issue [1660, 2118]`, `firstLegacyConnect [3044]`, `firstList [2946]`, `warmLegacyConnect [2970, 2888]`, `warmList [1591, 1485]`, `modernConnect [1281]`, `modernList [1397]`, `authenticatedMe [1284, 1315, 1287]`, `concurrentLegacy [1373, 1167]`, `concurrentModern [1376, 1145]`, `dbHealth [192, 260]`, `survivingList [1318]`.
+- `npm.cmd run test:mcp:checkout -- 46171`: **PASS** (`checkout A–I`, `1` synthetic INR `272` order + `INR 2,176` refusal, `No outstanding issued tokens`). Ms: `issue [1776, 1456]`, `modernConnect [1515]`, `legacyConnect [2345]`, `list [2440]`, `legacyList [1212]`, `add_to_cart [6576, 6086, 5902, 5565]`, `preview_order [4776, 5095, 4953]`, `failedPlacement [2832, 2881, 3385, 4313, 4259]`, `view_cart [6398, 5257, 9301, 6119, 5037]`, `place_order [6365, 7152]`, `idempotentReplay [3359]`.
+- **Live `/api/orders/approvals/*` probe:** `unauth: [401, 401, 401]`, `evalBearer: [403, 403, 403]`, `logoutStatus: 204`, `postMeStatus: 401`.
+- **Read-only hosted DB audit (`2026-12-24T22:12:48.669Z` → `2026-12-24T22:53:45.138Z`):** `allMatch: true` (`7/7` checksums), `tokensSinceP6B2B002`: `issued_since: 5, revoked_since: 5, unrevoked_since: 0`, `ordersSinceP6B2B002`: `1` INR `272` order (`DELIVERED`, 5 events — advanced by an external worker). Totals: `197` issued, `190` revoked, `27` orders, `27` `PLACED` events, `120` restaurants, `3,000` dishes.
+
+### Owner manual approval verification (`P6B2C-001`)
+
+Real-Supabase interactive `/approve` verification requires owner participation (never share real passwords in chat or logs):
+
+1. Start API (`npm.cmd run start -w @twiggy/server`) and Web (`npm.cmd run start -w @twiggy/web`).
+2. Sign in at `http://localhost:3000/login` with your registered test account (with a saved complete profile/address).
+3. Add 8× `D0618` (INR `2,176`) and call `POST http://localhost:4000/api/orders/preview` using the browser session (or future Genie UI).
+4. Open `http://localhost:3000/approve` — confirm exact items, fee, **INR 2,176**, safe city/label, simulated tag, IST expiry, and warning appear (no query parameters, no auto-approval).
+5. Test **Reject order** (confirm cart stays unchanged), create a fresh preview, then test **Approve ₹2176 order** with fresh password reauthentication (confirm `APPROVED` persists on refresh), and complete `POST /api/orders` with the original `confirmationId`.
+
+## Phase 6B-2C · P6B2C-002 · Google Antigravity · 2026-12-25
+
+### Owner-performed registered-user browser verification
+
+Recorded separately from mocked provider and agent tests. No passwords, emails, home coordinates, confirmation IDs, credentials or personal order identifiers are stored.
+
+1. Registered Supabase authentication succeeded.
+2. `GET /api/cart` with registered browser cookies returned HTTP `200`.
+3. `POST /api/cart/items` succeeded: `D2114` (Mysore Masala Dosa (Regular)), qty `8` at INR `272` each.
+4. Resulting cart: restaurant `R085`, qty `8`, total INR `2,176`, version `1`, default budget INR `650`, `requiresHighValueApproval: true`, `exceedsDefaultBudget: true`.
+5. `POST /api/orders/preview` returned HTTP `200` with a valid confirmation.
+6. `/approve` displayed the exact itemized simulated purchase (also revealed duplicate `"IST IST"` wording, fixed in `DEC-088`, and an unsupported-city coordinate mismatch yielding ~`4,360` travel minutes, fixed in `DEC-089`).
+7. Deliberate **Reject** preserved the cart (`qty 8`, INR `2,176`, `v1`, `requiresHighValueApproval: true`).
+8. Fresh preview generated; owner entered genuine registered credentials on `/approve`; fresh password reauthentication succeeded and independent approval recorded.
+9. `POST /api/orders` returned HTTP `200`, `status: "PLACED"`, total INR `2,176`.
+10. **Owner-confirmed without separate terminal logs:** automatic cart clearing, consumed confirmation replay rejection, and `/approve` showing no pending approvals on refresh.
+
+- **Scope note:** `K22` covers registered cookie `GET /api/cart` and `POST /api/cart/items` ADD only (other registered mutations remain automated/mocked). `K23` marks registered `/approve` verified while evaluation bearer-only MCP remains fail-closed.
+
+### Automated & DB verification (`P6B2C-002`)
+
+- **`npm.cmd run verify`:** **PASS** (`24 documents, 87 decisions checked`, strict `typecheck` across 5 workspaces, `eslint . --max-warnings 0`, Prettier `format:check`, **15 test files / 334 tests passed** including 4 new `tests/serviceability-time.test.ts` suites verifying single `IST` label, midnight rollover, source guard, all 6 city centres, all 120 real dataset restaurants within `50 km`, invalid/mismatched/unsupported coords, profile recovery, discovery/cart/checkout `422 DELIVERY_LOCATION_UNSERVICEABLE`, and stale `remove`; full builds including Next.js `16.5.3` Turbopack `○ /approve`).
+- **Updated fixtures:** `tests/checkout-fixture.ts`, `tests/checkout.test.ts`, `tests/mcp-checkout.test.ts`, `tests/mcp-commerce.test.ts`, and `tests/commerce.test.ts` updated from synthetic ocean/cross-city coordinates to realistic in-city coordinates (zero weakened assertions).
+- **Zero extra synthetic orders created** in `P6B2C-002` (previous live `46171` 8-tool MCP + `/api/orders/approvals/*` evidence preserved).

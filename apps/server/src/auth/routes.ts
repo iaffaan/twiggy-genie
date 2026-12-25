@@ -2,12 +2,14 @@ import { Router, type Request, type Response, type RequestHandler } from "expres
 import { parseCookie } from "cookie";
 import { rateLimit } from "express-rate-limit";
 import {
+  isServiceableCityLocation,
   loginSchema,
   signupSchema,
   evaluationSchema,
   patchSchema,
   type Identity,
 } from "@twiggy/shared";
+import { readServiceRadiusKm } from "@twiggy/commerce";
 import type { Config } from "../config/env.js";
 import { provider, type Provider } from "./provider.js";
 import { store, type Store } from "./store.js";
@@ -194,6 +196,21 @@ export function identityRoutes(config: Config, services: Services = defaults) {
         );
       if (input.data.address && res.locals.user.kind === "evaluation")
         return fail(res, 403, "SIMULATED", "Evaluation locations use city reference points.");
+      if (input.data.address) {
+        const current = input.data.city ? null : await repo.profile(res.locals.user);
+        const targetCity = input.data.city ?? (current && current !== "city" ? current.city : null);
+        if (
+          targetCity &&
+          !isServiceableCityLocation(targetCity, input.data.address, readServiceRadiusKm())
+        ) {
+          return fail(
+            res,
+            422,
+            "DELIVERY_LOCATION_UNSERVICEABLE",
+            "Delivery coordinates are outside the selected supported city service area.",
+          );
+        }
+      }
       const result = await repo.profile(res.locals.user, input.data);
       if (!result) return unauthorized(res);
       if (result === "city")

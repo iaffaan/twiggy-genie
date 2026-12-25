@@ -91,3 +91,11 @@ See [database provisioning](DATABASE.md) and [live checks](TESTING.md). Express 
 ## Phase 6A · evaluation-only MCP adapter
 
 REST and [MCP](MCP.md) share evaluationIdentity and the same hashed token lookup, expiry, revocation, active owner and RLS context. MCP requires one Authorization bearer on every protected exchange. A cookie, query parameter, registered JWT or session identifier cannot substitute. REST retains its existing registered session and origin rules. Future registered MCP clients require a separate intended-use, audience, issuer, scope and expiry review. The organizer bearer flow does not advertise OAuth.
+
+## Phase 6B-2C · high-value reauthentication boundary
+
+`GET /api/orders/approvals/pending`, `POST /api/orders/approvals/approve`, and `POST /api/orders/approvals/reject` accept registered cookie sessions only (exact `WEB_ORIGIN` on writes, shared `10/min` rate limiter, `Cache-Control: no-store`). Evaluation bearer tokens are refused (`403 REAUTHENTICATION_REQUIRED`) because opaque evaluation bearers lack an independently anchored human identity (`DEC-086`, `DEC-087`). Owner-verified end-to-end with a registered Supabase account at `P6B2C-002`.
+
+## Phase 7A · recommended server-side MCP delegation (`DEC-090`, proposed)
+
+For registered users chatting with Genie in Phase 7A, issue a short-lived (e.g., 5 min), opaque, SHA-256-hashed, audience-scoped (`mcp:twiggy`), revocable delegation token strictly inside the trusted server-side chat handler (stored in a small additive `mcp_delegations` table with RLS). Never send raw Supabase JWTs or delegation tokens to Gemini or the browser, never mint a separate evaluation identity for registered users, revoke on turn completion/logout, and keep `/approve` fresh password reauthentication mandatory above `INR 2,000`. Preserve `tg_eval_` bearers strictly for automated evaluations.

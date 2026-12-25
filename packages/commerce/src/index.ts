@@ -11,6 +11,7 @@ import {
   dishSchema,
   dishesSchema,
   cuisinesSchema,
+  isServiceableCityLocation,
   menuResponseSchema,
   type Profile,
   type Search,
@@ -24,6 +25,7 @@ import {
   eligibility,
   estimate,
   price,
+  readServiceRadiusKm,
   restrictions,
   type Policy,
 } from "./policy.js";
@@ -136,6 +138,13 @@ export function catalogue(reader: Reader = read, policy: Policy = baseline) {
         422,
         "LOCATION_UNAVAILABLE",
         "Select a delivery address in the requested city.",
+      );
+    const radiusKm = policy.maxServiceRadiusKm ?? readServiceRadiusKm();
+    if (!isServiceableCityLocation(city, address, radiusKm))
+      throw new SearchError(
+        422,
+        "DELIVERY_LOCATION_UNSERVICEABLE",
+        "Your saved delivery coordinates are outside the supported city service area.",
       );
     const rules = restrictions(profile, q);
     const rows = await reader({ owner: profile.id, city, q, rules });
