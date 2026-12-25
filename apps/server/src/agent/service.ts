@@ -64,6 +64,7 @@ import {
   type DiscoveredMcpTool,
   type TwiggyMcpClient,
 } from "./mcp-client.js";
+import { formatPreferenceMemoryHint, type PreferenceMemoryService } from "@twiggy/commerce";
 import { GENIE_SYSTEM_INSTRUCTIONS } from "./prompt.js";
 
 const MAX_MODEL_CONTEXT_MESSAGES = 12;
@@ -362,6 +363,7 @@ export function createAgentService(
     conversations?: ConversationStore;
     vault?: ConfirmationVault;
     runModel?: ModelRunner;
+    preferences?: Pick<PreferenceMemoryService, "get">;
   } = {},
 ): AgentService {
   const connectMcp = deps.connectMcp ?? connectTwiggyMcpClient;
@@ -369,6 +371,7 @@ export function createAgentService(
   const conversations = deps.conversations ?? defaultConversationStore;
   const vault = deps.vault ?? defaultConfirmationVault;
   const runModel = deps.runModel ?? defaultModelRunner;
+  const preferences = deps.preferences;
   // Cache immutable verified 8-tool schemas per MCP endpoint; auth/revocation STILL runs live per request.
   let cachedToolSchemas: { endpoint: string; tools: readonly DiscoveredMcpTool[] } | null = null;
 
@@ -1412,6 +1415,27 @@ export function createAgentService(
         }
         if (contextNote) {
           userParts.push(`[Conversation context — untrusted labels]\n${contextNote}`);
+        }
+        if (preferences) {
+          let prefTimer: NodeJS.Timeout | undefined;
+          try {
+            const memory = await Promise.race([
+              preferences.get(user),
+              new Promise<null>((resolve) => {
+                prefTimer = setTimeout(() => resolve(null), 2000);
+              }),
+            ]);
+            const prefHint = memory ? formatPreferenceMemoryHint(memory) : null;
+            if (prefHint) {
+              userParts.push(
+                `[Optional soft taste hints — NEVER override profile or turn diet, allergens, city, or budget]\n${prefHint}`,
+              );
+            }
+          } catch {
+            // Soft taste hints must never block ordering or leak internal failures.
+          } finally {
+            clearTimeout(prefTimer);
+          }
         }
         const messages: Array<{ role: "user" | "assistant"; content: string }> = [
           ...seedHistory,

@@ -1,4 +1,4 @@
-# Progress · P9A-002
+# Progress · P9B-002
 
 Use [ ] pending, [~] in progress, [!] blocked, [x] completed and [v] verified. Verification requires evidence for the specific check.
 
@@ -48,7 +48,8 @@ Use [ ] pending, [~] in progress, [!] blocked, [x] completed and [v] verified. V
 - [v] Phase 8 web interface (8A published at `P8A-002`; 8B finalized & published at `P8B-002`).
 - [x] P9A-001 Phase 9A live order-tracking SSE (`GET /api/orders/:orderId/stream`, `Last-Event-ID` catch-up, pre-stream `404` isolation, stripped internal fields), `order-stream.ts` deduplicating reducer, accessible `OrdersDrawer` in `/chat`, `tests/order-stream.test.ts`, Playwright Gate 5 (`DEC-107`, zero migrations / zero live orders). Live owner browser check pending.
 - [v] P9A-002 finalized Phase 9A (Live Order-Tracking SSE, Orders drawer & sidebar polish) on `main`: `GET /api/orders/:orderId/stream`, `order-stream.ts`, `OrdersDrawer`, owner browser check (live `PLACED` order, `IST` timeline, status progression), `devIndicators: false` (`apps/web/next.config.ts`), 2×2 editorial sidebar footer grid, custom `EditorialLoader`, Icons8 food-cart illustration in `CartPanel`, `tests/order-stream.test.ts`, Playwright Gate 5 (`DEC-107`, zero migrations / zero new live orders).
-- [~] Phase 9 tracking and memory (9A finalized & published at `P9A-002`; 9B preference memory not started).
+- [v] P9B-002 finalized Phase 9B (preference memory, `/profile` reset UI & global route-switching `EditorialLoader`) on `main`: owner browser check recorded, `apps/web/src/app/loading.tsx`, `RouteTransitionLoader` in `layout.tsx`, `20` Vitest files / `378` tests, `6/6` Playwright E2E gates (`DEC-108`, zero migrations / zero RLS changes / zero new live orders).
+- [v] Phase 9 tracking and memory (9A published at `P9A-002`; 9B finalized & published at `P9B-002` — Phase 9 G2/G3 complete).
 - [ ] Phase 10 end-to-end evaluations.
 - [ ] Phase 11 bonus review.
 - [ ] Phase 12 security audit and deployment.

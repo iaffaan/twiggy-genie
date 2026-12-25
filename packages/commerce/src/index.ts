@@ -32,6 +32,7 @@ import {
 export * from "./policy.js";
 export * from "./cart/index.js";
 export * from "./lifecycle/index.js";
+export * from "./preferences/index.js";
 export type { Reader, Candidate } from "./repository.js";
 export type Resource =
   "discovery" | "restaurants" | "restaurant" | "menu" | "dishes" | "dish" | "cuisines";

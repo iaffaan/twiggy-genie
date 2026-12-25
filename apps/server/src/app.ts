@@ -8,8 +8,14 @@ import { readAgentConfig } from "./agent/config.js";
 import { createHybridConversationStore } from "./agent/conversations.js";
 import { agentRoutes } from "./agent/routes.js";
 import { createAgentService, type AgentService } from "./agent/service.js";
+import { preferenceRoutes } from "./preferences.js";
 import { ping } from "@twiggy/database";
-import { checkout, createOrderLifecycleService } from "@twiggy/commerce";
+import {
+  checkout,
+  createOrderLifecycleService,
+  createPreferenceMemoryService,
+  type PreferenceMemoryService,
+} from "@twiggy/commerce";
 import express, { type ErrorRequestHandler, type Response } from "express";
 import helmet from "helmet";
 import cors from "cors";
@@ -42,6 +48,7 @@ export function createApp(
   orders = checkout(),
   lifecycle = createOrderLifecycleService(),
   agent?: AgentService,
+  preferences: PreferenceMemoryService = createPreferenceMemoryService(),
 ) {
   const agentService =
     agent ??
@@ -50,6 +57,7 @@ export function createApp(
       conversations: createHybridConversationStore(undefined, {
         allowMemoryFallback: config.NODE_ENV !== "production",
       }),
+      preferences,
     });
   const app = express();
   app.disable("x-powered-by");
@@ -119,6 +127,7 @@ export function createApp(
   app.use("/api", commerceRoutes(services, search));
   app.use("/api", cartRoutes(services, cart));
   app.use("/api", orderRoutes(config, services, orders, lifecycle));
+  app.use("/api", preferenceRoutes(config, services, preferences));
   app.use("/api", agentRoutes(config, services, agentService));
   app.use((_req, res) => sendError(res, 404, { code: "NOT_FOUND", message: "Route not found" }));
   app.use(handleError);

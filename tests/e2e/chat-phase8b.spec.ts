@@ -578,4 +578,117 @@ test.describe("Phase 8B · G1 Web Acceptance Gates", () => {
     await expect(dialog.getByTestId("order-timeline")).toContainText("IST");
     expect(ordersPlacedCounter.count).toBe(0);
   });
+
+  test("Gate 6 (Phase 9B): View preference memory on /profile, reset via confirmation UI, and preserve profile safety", async ({
+    page,
+  }) => {
+    const ordersPlacedCounter = { count: 0 };
+    await setupCommonMocks(page, { ordersPlacedCounter });
+
+    let resetCalled = false;
+    await page.route(`${API_BASE}/api/preferences/memory`, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(
+          resetCalled
+            ? {
+                hasMemory: false,
+                basedOnOrders: 0,
+                lastResetAt: "2026-12-25T17:30:00.000Z",
+                safetyPrecedence: "hard_constraints_always_override",
+                favoriteCuisines: [],
+                preferredSpiceLevel: null,
+                spiceSampleCount: 0,
+                frequentRestaurants: [],
+                frequentDishes: [],
+                typicalBudget: null,
+              }
+            : {
+                hasMemory: true,
+                basedOnOrders: 2,
+                lastResetAt: null,
+                safetyPrecedence: "hard_constraints_always_override",
+                favoriteCuisines: [{ cuisine: "South Indian", orderCount: 2 }],
+                preferredSpiceLevel: 4,
+                spiceSampleCount: 3,
+                frequentRestaurants: [
+                  {
+                    id: "R085",
+                    name: "Sweet Corner 85",
+                    cuisine: "South Indian",
+                    orderCount: 2,
+                    lastOrderedAt: "2026-12-25T12:00:00.000Z",
+                  },
+                ],
+                frequentDishes: [
+                  {
+                    id: "D2114",
+                    name: "Mysore Masala Dosa",
+                    restaurantId: "R085",
+                    restaurantName: "Sweet Corner 85",
+                    orderCount: 3,
+                    unitPrice: 272,
+                  },
+                ],
+                typicalBudget: {
+                  medianTotal: 280,
+                  averageTotal: 280,
+                  minTotal: 272,
+                  maxTotal: 288,
+                  sampleOrders: 2,
+                },
+              },
+        ),
+      }),
+    );
+
+    await page.route(`${API_BASE}/api/preferences/reset`, (route) => {
+      resetCalled = true;
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          resetAt: "2026-12-25T17:30:00.000Z",
+          cleared: true,
+          preserved: { profileSafety: true, orderHistory: true },
+          memory: {
+            hasMemory: false,
+            basedOnOrders: 0,
+            lastResetAt: "2026-12-25T17:30:00.000Z",
+            safetyPrecedence: "hard_constraints_always_override",
+            favoriteCuisines: [],
+            preferredSpiceLevel: null,
+            spiceSampleCount: 0,
+            frequentRestaurants: [],
+            frequentDishes: [],
+            typicalBudget: null,
+          },
+        }),
+      });
+    });
+
+    await page.goto("/profile");
+    await expect(page.getByRole("heading", { name: "Taste & Preference Memory" })).toBeVisible();
+    await expect(page.getByTestId("memory-populated")).toContainText("South Indian");
+    await expect(page.getByTestId("memory-populated")).toContainText("Spice ~4/5");
+    await expect(page.getByTestId("memory-populated")).toContainText("Sweet Corner 85");
+    await expect(page.getByText(/always take priority/i)).toBeVisible();
+
+    // Open inline confirmation dialog & reset
+    await page.getByRole("button", { name: "Reset preference memory" }).click();
+    const confirmDialog = page.getByRole("alertdialog");
+    await expect(confirmDialog).toBeVisible();
+    await confirmDialog.getByRole("button", { name: "Confirm reset" }).click();
+
+    expect(resetCalled).toBe(true);
+    await expect(page.getByTestId("memory-empty")).toBeVisible();
+    await expect(page.getByText("No learned preferences yet")).toBeVisible();
+
+    // Core profile safety settings remain completely untouched
+    await expect(page.getByText("Bengaluru", { exact: true })).toBeVisible();
+    await expect(page.getByText("dairy", { exact: true })).toBeVisible();
+    await expect(page.getByText("peanut", { exact: true })).toBeVisible();
+    expect(ordersPlacedCounter.count).toBe(0);
+  });
 });

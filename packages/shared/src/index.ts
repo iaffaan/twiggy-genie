@@ -24,3 +24,4 @@ export * from "./lifecycle.js";
 export * from "./time.js";
 export * from "./location.js";
 export * from "./agent.js";
+export * from "./preferences.js";

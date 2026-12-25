@@ -956,3 +956,18 @@ flowchart TD
 | `apps/server/src/orders.ts` `GET /api/orders/:orderId/stream` | Authenticated `user`, `orderId`, optional `Last-Event-ID` header/query | `text/event-stream` (`snapshot`, `status_update`, `heartbeat`, `terminal`, `error`) | Reuses `lifecycle.trackOrder()` (`RepeatableRead`); clears intervals on close/terminal | `400` invalid ID/cursor, `401`, `404 ORDER_NOT_FOUND` before stream opens |
 | `apps/web/src/lib/order-stream.ts` `consumeOrderSseBuffer`, `reduceOrderStreamEvent`, `mergeOrderTimeline` | Rolling SSE chunk buffer, `OrderStreamEvent` | Deduplicated `OrderStreamState` sorted by `sequence` | Pure helpers; ignores backwards updates from terminal states | Counts invalid frames safely |
 | `apps/web/src/components/chat/orders-drawer.tsx` `OrdersDrawer` | Authenticated browser session | Live order tracker modal with step progression & `IST` timeline | Fetches `GET /api/orders` & streams `/stream` with bounded `Last-Event-ID` reconnect | Visible paused/error alert after max retries |
+
+## Phase 9B · Preference Memory, History & Reset
+
+### P9B-001 session · Google Antigravity (Gemini Helium, High) · 2026-12-25
+
+- Files created — `packages/shared/src/preferences.ts`, `packages/commerce/src/preferences/index.ts`, `apps/server/src/preferences.ts`, `apps/web/src/components/profile/preference-memory-section.tsx`, `tests/preference-memory.test.ts`.
+- Files modified — `packages/shared/src/index.ts`, `packages/commerce/src/index.ts`, `apps/server/src/app.ts`, `apps/server/src/agent/{prompt,service}.ts`, `apps/web/src/app/(account)/profile/page.tsx`, `tests/e2e/chat-phase8b.spec.ts`, `docs/{HANDOFF,PROGRESS,CHANGELOG,DECISION,FLOW,TESTING}.md`.
+- Decisions — `DEC-108`.
+
+| File and function | Purpose and inputs | Returns | Storage and side effects | Errors |
+| --- | --- | --- | --- | --- |
+| `packages/commerce/src/preferences/index.ts` `derivePreferenceMemory`, `applyPreferenceTieBreaker`, `formatPreferenceMemoryHint`, `createPreferenceMemoryService` | Owner `Identity`, non-cancelled `orders` after `lastResetAt` | `PreferenceMemoryResponse` / `PreferenceMemoryResetResponse` / soft prompt hint | `RepeatableRead` owner-scoped reads (`orders`, `restaurants`, `dishes`); reset appends immutable marker in `idempotency_records` (`operation = "preferences.memory_reset"`); zero mutations to `orders` or `user_profiles` | Safe empty memory when zero eligible orders |
+| `apps/server/src/preferences.ts` `GET /api/preferences/memory`, `DELETE /api/preferences/memory`, `POST /api/preferences/reset` | Authenticated cookie/bearer owner, empty reset body | Validated Zod JSON (`no-store`) | Enforces owner RLS + CSRF origin checks + strict empty body | `400`, `401`, `403 ORIGIN`, `503 PREFERENCES_UNAVAILABLE` |
+| `apps/server/src/agent/service.ts` soft hint injection | Optional `preferences.get(user)` (`2000ms` fail-open timeout) | Fenced `[Optional soft taste hints — NEVER override ...]` line only when `hasMemory` | Never blocks ordering on error; Rule `1c` enforces hard-constraint precedence | Swallows lookup errors cleanly |
+| `apps/web/src/components/profile/preference-memory-section.tsx` `PreferenceMemorySection` | Authenticated `/profile` view | Editorial Taste & Preference Memory card + inline reset confirmation dialog | Calls `GET /api/preferences/memory` & `POST /api/preferences/reset` without touching profile edit form | Redirects `401` → `/login`; inline error alert |

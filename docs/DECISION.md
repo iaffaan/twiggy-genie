@@ -2141,3 +2141,23 @@ Append every meaningful technology, library choice or installation, algorithm, a
 - Affected files — `packages/shared/src/lifecycle.ts`, `apps/server/src/orders.ts`, `apps/web/src/lib/order-stream.ts`, `apps/web/src/components/chat/{orders-drawer,conversation-sidebar,chat-workspace}.tsx`, `tests/order-stream.test.ts`, `tests/e2e/chat-phase8b.spec.ts`
 - Verification method — `npm.cmd run verify` (`tests/order-stream.test.ts`) and `npm.cmd run test:e2e` (Gate 5).
 - Related decisions — DEC-065, DEC-082, DEC-106
+
+## DEC-108 · Zero-migration preference memory derived from orders with immutable reset marker and strict hard-constraint precedence
+
+- Decision ID — DEC-108
+- Date — 2026-12-25
+- Agent — Google Antigravity (Model: Gemini Helium, Reasoning effort: High)
+- Development phase — 9B
+- Status — Accepted
+- Problem — Phase 9B required owner-scoped preference memory, history, and reset (G2 in `REQUIREMENTS.md`; mapped as Phase 9B under `DEVELOPMENT_PLAN.md`) without unapproved hosted migrations, without mutating `user_profiles` safety fields or historical `orders`, and guaranteeing that explicit diet, allergen, city, and budget rules always override soft taste memory.
+- Context — Existing `orders`, `order_items`, `restaurants`, `dishes`, and append-only owner-scoped `idempotency_records` (`GRANT SELECT, INSERT` under `twiggy.owner` RLS) are already deployed on hosted Supabase with no CHECK constraint restricting `operation`.
+- Selected approach — Add `packages/shared/src/preferences.ts` (`PREFERENCE_RESET_OPERATION = "preferences.memory_reset"`, strict Zod response/reset schemas with `safetyPrecedence: "hard_constraints_always_override"`), `packages/commerce/src/preferences/index.ts` (`derivePreferenceMemory()`, `applyPreferenceTieBreaker()`, `formatPreferenceMemoryHint()`, and `createPreferenceMemoryService()` running `RepeatableRead` owner-scoped queries), and `apps/server/src/preferences.ts` (`GET /api/preferences/memory`, `DELETE /api/preferences/memory`, `POST /api/preferences/reset`, CSRF origin checks, strict empty reset body rejecting forged fields). Reset inserts an immutable reset marker row into `idempotency_records` (`expires = +10y`); derivation ignores `CANCELLED` orders and orders with `placed <= lastResetAt`. Agent integration (`apps/server/src/agent/service.ts` + Rule `1c` in `prompt.ts`) appends a compact soft taste hint only when `hasMemory` is true, bounded by a `2000ms` fail-open timeout so memory outages never block ordering. Profile UI (`apps/web/src/components/profile/preference-memory-section.tsx`) surfaces learned signals, safety precedence notice, and inline reset confirmation.
+- Alternatives considered — Adding a `preference_memory_reset_at` column to `user_profiles` (deferred — requires a hosted migration and owner authorization; not strictly needed with append-only `idempotency_records`); storing preferences inside `agent_conversations.context` (rejected — lost when conversations are deleted or absent).
+- Why this approach was selected — Zero migrations, zero RLS changes, durable across restarts and conversation deletion, immutable audit timestamp, preserves all historical order records and profile safety fields, and keeps hard constraints strictly authoritative.
+- Why other approaches were rejected — Unapproved schema changes exceed Phase 9B execution boundaries; conversation-scoped memory breaks when users clear chat history.
+- Advantages — Completely owner-isolated under existing RLS, zero PII or payment data stored, soft tie-breaker provably cannot admit excluded/non-veg/over-budget dishes, clean empty state after reset.
+- Disadvantages — `idempotency_records` retains append-only reset markers for 10 years (minimal footprint; a dedicated column or retention cleanup job may be added in a future approved migration if desired).
+- Trade-offs and security implications — Hard-constraint filters (`eligibility()`, budget, city) and MCP server remain sole enforcement authorities; soft preference hints are fenced as untrusted tie-breakers only.
+- Affected files — `packages/shared/src/{preferences,index}.ts`, `packages/commerce/src/{preferences/index,index}.ts`, `apps/server/src/{preferences,app,agent/prompt,agent/service}.ts`, `apps/web/src/components/profile/preference-memory-section.tsx`, `apps/web/src/app/(account)/profile/page.tsx`, `tests/preference-memory.test.ts`, `tests/e2e/chat-phase8b.spec.ts`
+- Verification method — `npm.cmd run verify` (`tests/preference-memory.test.ts`) and `npm.cmd run test:e2e` (Gate 6).
+- Related decisions — DEC-028, DEC-046, DEC-103, DEC-107

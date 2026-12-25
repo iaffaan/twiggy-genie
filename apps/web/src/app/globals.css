@@ -201,6 +201,19 @@ body {
   animation: geniePulseDot 1.2s ease-in-out infinite;
 }
 
+@keyframes genieRouteSlide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(300%);
+  }
+}
+
+.genie-route-bar {
+  animation: genieRouteSlide 1.1s ease-in-out infinite;
+}
+
 .genie-enter {
   animation: genieSlideIn 180ms ease-out both;
 }
@@ -208,7 +221,8 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .genie-dot-pulse,
   .genie-enter,
-  .genie-eq-bar {
+  .genie-eq-bar,
+  .genie-route-bar {
     animation: none !important;
   }
   .genie-cta {

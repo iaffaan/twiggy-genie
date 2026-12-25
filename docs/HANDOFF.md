@@ -2,15 +2,33 @@
 
 ## Current checkpoint
 
-P9A-002 (Phase 9A · Live Order-Tracking SSE, Orders Drawer & Sidebar Polish — final verified Git checkpoint; supersedes P9A-001) / Google Antigravity (Gemini Helium, High) / 2026-12-25. Published on `main`, parent commit `9c3a6f9` (`P8B-002`). Resolve this commit with `git log -1 --format=%H --grep="^feat: implement Phase 9A owner-scoped live order-tracking SSE, Orders drawer and sidebar polish$"`. Delivers owner-scoped `GET /api/orders/:orderId/stream` SSE endpoint reusing `lifecycle.trackOrder()` (zero DB migrations, pre-stream `404 ORDER_NOT_FOUND`, `publicOrderTrackingSchema` stripping `delivery.label` & `nextTransitionAt`, immediate `snapshot`, `Last-Event-ID` catch-up, heartbeats, clean terminal close & timer cleanup), `order-stream.ts` deduplicating parser/reducer, accessible `OrdersDrawer` in `/chat`, and four targeted UI polish upgrades: `apps/web/next.config.ts` (`devIndicators: false`), 2×2 editorial sidebar footer button grid (`Orders`, `Profile`, `Approvals`, `Home` with saffron pending badge), custom `EditorialLoader` 3-bar pill indicator (`#141414`/`#1652F0`/`#F9A83B` on `#EED8FF`, `prefers-reduced-motion` compliant) across conversation switches, Orders, and Approvals drawers, and Icons8 food-cart illustration in `CartPanel`. Zero DB/schema/migration/RLS changes; zero new live orders created.
+P9B-002 (Phase 9 complete — final verified Git checkpoint; supersedes P9B-001) / Google Antigravity (Gemini Helium, High) / 2026-12-26. Published on `main`, parent commit `b27c53d` (`P9A-002`). Resolve this commit with `git log -1 --format=%H --grep="^feat: implement Phase 9B preference memory, /profile reset UI and global route transition loader$"`. Delivers zero-migration owner-scoped preference memory derived from non-cancelled `orders`/`order_items` after the latest immutable reset marker in `idempotency_records` (`operation = "preferences.memory_reset"`, `DEC-108`), `GET /api/preferences/memory`, `DELETE /api/preferences/memory`, `POST /api/preferences/reset`, fail-open soft-hint injection in `apps/server/src/agent/service.ts` + Rule `1c` (`Hard Constraint > Memory`), Editorial Warm Neo-Brutalism **Taste & Preference Memory** section on `/profile` with inline reset confirmation, plus global route-switching loading UI (`apps/web/src/app/loading.tsx` + `RouteTransitionLoader` mounted in `apps/web/src/app/layout.tsx`, `prefers-reduced-motion` compliant, zero SSR hydration mismatch, `6000ms` fallback timeout). Zero DB migrations, zero RLS changes, zero live orders created.
 
-### Owner-performed browser verification (`P9A-002`, separate from automated tests)
+### Owner-performed browser verification (`P9B-002`, separate from automated tests)
 
-- Owner verified the **Orders** drawer in `/chat` using a genuine registered account, confirming live `PLACED` order display, `IST` timeline timestamps, status progression, and requesting the four targeted UI polish upgrades finalized in `P9A-002` (zero new live orders created).
+- Owner verified Phase 9B **Taste & Preference Memory** on `/profile` using a genuine registered account, confirming memory/empty-state rendering, safety precedence notice, and requesting global route-switching `EditorialLoader` integration finalized in `P9B-002` (zero new live orders created).
 
 ## Next authorized work
 
-Stop after publishing `P9A-002` to `origin/main`. Do **not** begin Phase 9B (preference memory/history/reset), Phase 10, or deploy the application without explicit authorization.
+Stop after publishing `P9B-002` to `origin/main`. **Phase 9 (Live Updates & Preference Memory · G2/G3) is complete.** Do **not** begin Phase 10 (evaluation/deployment/final hardening) or deploy the application without explicit authorization.
+
+## Historical P9B-001
+
+P9B-001 (Phase 9B · Preference Memory, History & Reset · G3) / Google Antigravity (Gemini Helium, High) / 2026-12-25. Unstaged and uncommitted on `main`, parent commit `b27c53d` (`P9A-002`). Superseded by `P9B-002`.
+
+### Phase 9B verification status
+
+- **Vitest (`npm.cmd run verify`, incl. `tests/preference-memory.test.ts`):** `20` files / `378` tests passed (`0` ESLint warnings, Prettier clean, `26` docs / `108` decisions checked, Next.js `16.5.3` build passed). Verifies order-signal derivation (cuisines, spice, restaurants, dishes, median/avg/min/max budget, ignoring `CANCELLED` and pre-reset orders, zero PII), hard-constraint precedence proof via real `@twiggy/commerce` `restrictions()`/`eligibility()` (profile & per-turn diet/allergen/city/budget always override conflicting North Indian non-veg/dairy/over-budget memory), owner-scoped HTTP isolation (`401`/`403`/`400`), reset preservation of profile safety + order history, and fail-open agent soft-hint injection.
+- **Playwright E2E (`npm.cmd run test:e2e`, `6/6` gates passed in `22.4s`, mocked API/SSE):** Gate 6 loads `/profile`, asserts populated memory card + safety precedence notice, confirms inline **Reset preference memory** dialog, verifies clean empty state (`No learned preferences yet`), and confirms `Bengaluru`/`dairy`/`peanut` remain intact (`0` live orders, `0` Gemini calls).
+- **Unverified live (owner step):** Live registered-user browser test of **Taste & Preference Memory** on `/profile` against real hosted orders (and optional reset check).
+
+## Next authorized work
+
+Stop at `P9B-001`. Leave all changes **unstaged and uncommitted** for owner review and manual verification. Do **not** commit, push, deploy, or begin Phase 10 without explicit authorization.
+
+## Historical P9A-002
+
+P9A-002 (Phase 9A · Live Order-Tracking SSE, Orders Drawer & Sidebar Polish — published on `main` at `b27c53d`, parent `9c3a6f9`; superseded by `P9B-001`) / Google Antigravity (Gemini Helium, High) / 2026-12-25. Verified `374/374` Vitest tests, `5/5` Playwright gates, owner browser check (live `PLACED` order, `IST` timeline, status progression), `devIndicators: false`, 2×2 editorial sidebar footer grid, custom `EditorialLoader`, and Icons8 food-cart illustration in `CartPanel`.
 
 ## Historical P9A-001
 

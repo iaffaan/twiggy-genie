@@ -231,3 +231,16 @@ Finalized Phase 6B-2B Git checkpoint on `main`. Confirmed zero code defects acro
 - Added reusable `apps/web/src/components/chat/editorial-loader.tsx` (animated 3-bar `#141414`/`#1652F0`/`#F9A83B` equalizer on `#EED8FF` pill, `prefers-reduced-motion` compliant) and wired it into conversation switching, `OrdersDrawer`, and `ApprovalsDrawer`.
 - Replaced `CartPanel` bag emoji icon with `https://img.icons8.com/clouds/1200/food-cart.jpg` (`<img>`, `alt=""`, `aria-hidden="true"`, `object-contain`, zero ESLint warnings).
 - Recorded owner-performed registered-user browser verification of live `PLACED` order display, `IST` timeline, and status progression (zero new live orders created); verified `npm.cmd run verify` (`374/374` Vitest tests, `0` warnings, Next.js `16.5.3` build), `npm.cmd run test:e2e` (`5/5` Playwright gates), secret/artifact scan, and published `P9A-002` to `origin/main`.
+
+## P9B-001 · 2026-12-25 · Google Antigravity (Gemini Helium, High)
+
+- Added zero-migration preference memory contracts (`packages/shared/src/preferences.ts`), derivation & tie-breaker service (`packages/commerce/src/preferences/index.ts`), and owner-scoped HTTP endpoints (`apps/server/src/preferences.ts`: `GET /api/preferences/memory`, `DELETE /api/preferences/memory`, `POST /api/preferences/reset`) reusing `orders`, `order_items`, `restaurants`, `dishes`, and append-only `idempotency_records` reset markers (`DEC-108`).
+- Wired fail-open soft taste hint injection (`2000ms` timeout) into `apps/server/src/agent/service.ts` and Rule `1c` in `apps/server/src/agent/prompt.ts` enforcing `Hard Constraint > Memory`.
+- Added Editorial Warm Neo-Brutalism **Taste & Preference Memory** section on `/profile` (`apps/web/src/components/profile/preference-memory-section.tsx`) with explicit safety precedence notice and inline reset confirmation dialog.
+- Added `tests/preference-memory.test.ts` and Playwright Gate 6 in `tests/e2e/chat-phase8b.spec.ts`. Zero DB migrations, zero RLS changes, zero live orders, zero Gemini calls, zero commits/pushes.
+
+## P9B-002 · 2026-12-26 · Google Antigravity (Gemini Helium, High)
+
+- Added `apps/web/src/app/loading.tsx` rendering `EditorialLoader` centered on `#FCFBF2` for Next.js App Router Suspense transitions.
+- Added lightweight, hydration-safe `apps/web/src/components/route-transition-loader.tsx` mounted in `apps/web/src/app/layout.tsx` (top `#1652F0` progress bar + `EditorialLoader` pill on internal route clicks across `/`, `/chat`, `/profile`, `/approve`, `/login`, `/signup`; clears automatically on `usePathname()` change or `6000ms` fallback; `prefers-reduced-motion` compliant; non-blocking `pointer-events-none`).
+- Recorded owner-performed registered-user browser verification of Phase 9B **Taste & Preference Memory** on `/profile`; marked Phase 9 (G2/G3) complete after `npm.cmd run verify`, `npm.cmd run test:e2e`, secret/artifact scan, and push to `origin/main`.

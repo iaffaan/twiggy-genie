@@ -1,9 +1,10 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { cities, preferences, allergens, profileSchema, type Profile } from "@twiggy/shared";
 import { AccountError, call, profile, feedback } from "../../../lib/account";
+import { PreferenceMemorySection } from "../../../components/profile/preference-memory-section";
 
 const DIET_LABELS: Record<(typeof preferences)[number], string> = {
   veg: "Vegetarian",
@@ -14,6 +15,7 @@ const DIET_LABELS: Record<(typeof preferences)[number], string> = {
 
 export default function ProfilePage() {
   const router = useRouter();
+  const handleUnauthorized = useCallback(() => router.replace("/login"), [router]);
   const [user, setUser] = useState<Profile>();
   const [editing, setEditing] = useState(false);
   const [notice, setNotice] = useState("");
@@ -251,6 +253,8 @@ export default function ProfilePage() {
               Edit profile
             </button>
           </div>
+
+          <PreferenceMemorySection onUnauthorized={handleUnauthorized} />
         </div>
       ) : (
         <form onSubmit={save} className="mt-6 grid gap-5 sm:grid-cols-2">
