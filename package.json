@@ -40,7 +40,8 @@
     "test:mcp:checkout": "node scripts/verify-mcp.mjs --checkout",
     "test:mcp:lifecycle": "node scripts/verify-mcp.mjs --lifecycle",
     "test:runtime": "npm run db:build && node scripts/verify-runtime.mjs",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "eval": "node --import tsx scripts/run-evals.ts"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
