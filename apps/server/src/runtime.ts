@@ -1,6 +1,8 @@
 import type { Server } from "node:http";
 import { createOrderSimulator, readSimulatorConfig, type OrderSimulator } from "@twiggy/commerce";
 import { disconnect } from "@twiggy/database";
+import { readAgentConfig } from "./agent/config.js";
+import { createAgentService } from "./agent/service.js";
 import { createApp } from "./app.js";
 import { parseEnv } from "./config/env.js";
 
@@ -39,7 +41,17 @@ export function startServer(
       onError: () => console.error(JSON.stringify({ event: "simulator_error", pid: process.pid })),
     });
   let listening = false;
-  const server: Server = createApp(config).listen({ port: config.PORT, host });
+  const agentService = createAgentService(readAgentConfig(env, config.PORT));
+  const server: Server = createApp(
+    config,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    agentService,
+  ).listen({ port: config.PORT, host });
   // Express 5 also calls its listen callback on bind failure. Only this event proves success.
   server.once("listening", () => {
     listening = true;

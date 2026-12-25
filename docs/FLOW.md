@@ -874,3 +874,27 @@ flowchart TD
 - `packages/commerce/src/policy.ts`: reuses `haversineDistanceKm`, adds `readServiceRadiusKm()` (`MAX_SERVICE_RADIUS_KM` bounds `1..200`).
 - `packages/commerce/src/index.ts` `catalogue()`, `cart/validation.ts` `hasServiceableDeliveryLocation` / `validateProfileForCartMutation` / `checkDishSafety`, `cart/pricing.ts` `calculateDeliveryForCart` / `buildCartResponse`, `apps/server/src/auth/routes.ts` `PATCH /api/profile`, and `apps/server/src/mcp/results.ts`: enforce `422 DELIVERY_LOCATION_UNSERVICEABLE` while keeping address recovery and stale cart `remove`/`clear` working (`DEC-089`).
 - Documented Phase 7A server-side registered-user MCP delegation proposal (`DEC-090`). Zero DB migrations or new dependencies.
+
+## Phase 7A · Gemini AI agent & MCP delegation flow
+
+### P7A-001 session · Google Antigravity (Gemini Helium, High) · 2026-12-25
+
+- Files created — `packages/shared/src/agent.ts`, `packages/database/prisma/migrations/20261225000100_mcp_delegations/migration.sql`, `apps/server/src/auth/delegation.ts`, `apps/server/src/agent/{config,guardrails,mcp-client,prompt,service,routes}.ts`, `scripts/verify-agent.mjs`, `tests/agent.test.ts`, `docs/AI_AGENT.md`.
+- Files modified — `apps/server/package.json`, `package-lock.json`, `packages/database/prisma/schema.prisma`, `packages/shared/src/index.ts`, `apps/server/src/{app,index,runtime,auth/routes,mcp/http}.ts`, `.env.example`, `scripts/check-docs.mjs`, and docs listed in [CHANGELOG.md](CHANGELOG.md).
+- Decisions — `DEC-091`–`DEC-094` (implementing `DEC-090`). Migration prepared locally only (NOT deployed).
+
+| File and function | Purpose and inputs | Returns | Storage and side effects | Errors |
+| --- | --- | --- | --- | --- |
+| `apps/server/src/auth/delegation.ts` `delegationStore.{issue,resolve,revoke,revokeAllForUser}` | Registered `Identity`, audience `'mcp:twiggy'`, scope `['mcp:tools']`, TTL `30–600s` | Frozen opaque `tg_del_` token or resolved registered identity | Stores SHA-256 digest only under RLS (`twiggy.owner`, `twiggy.delegation_digest`) | `DELEGATION_FORBIDDEN`, `INVALID_DELEGATION_AUDIENCE`, `INVALID_DELEGATION_SCOPE`, `INVALID_DELEGATION_TTL`, `UNAUTHORIZED` |
+| `apps/server/src/auth/routes.ts` `mcpPrincipal`, `delegationIdentity` | Express `Request` with `Authorization: Bearer` | Frozen `Identity` (`evaluation` or `registered`) or `null` | Rejects raw JWTs, cookies, query params | Returns `null` → HTTP `401` |
+| `apps/server/src/agent/config.ts` `loadRootEnvFallback`, `readAgentConfig` | Env map + server port | Frozen `AgentConfig` (`GEMINI_MODEL` default `gemini-3.1-flash-lite`) | Reads root `.env` without overriding shell/local values | Zod validation errors |
+| `apps/server/src/agent/guardrails.ts` `checkToolAuthorization`, `sanitizeToolOutputForModel`, `sanitizeJsonSchemaForGemini`, `redactSensitiveText` | Tool name / tool output / JSON Schema 2020-12 / text | Block decision / redacted copy / Gemini-portable schema | Pure deterministic functions | None |
+| `apps/server/src/agent/mcp-client.ts` `connectTwiggyMcpClient` | Endpoint URL, server-held bearer, timeout, abort signal | `TwiggyMcpClient` (`protocolVersion`, 8 validated tools, `callTool`, `close`) | Streamable HTTP `/mcp` via `@modelcontextprotocol/client@2.6.0`; safe close | `McpClientError` (`MCP_MISSING_TOOL`, `MCP_DUPLICATE_TOOL`, `MCP_INVALID_SCHEMA`, `MCP_CONNECT_FAILED`, `MCP_TIMEOUT_OR_CANCELLED`) |
+| `apps/server/src/agent/service.ts` `createAgentService` | `AgentConfig` + optional test doubles | `AgentService.chat()` returning `AgentChatResponse` | Issues/revokes `tg_del_` for registered users; connects MCP; runs AI SDK v7 `generateText`; blocks `place_order`/`cancel_order` | `AgentServiceError` (`AGENT_NOT_CONFIGURED`, `DELEGATION_MIGRATION_REQUIRED`, `DELEGATION_UNAVAILABLE`, `AI_PROVIDER_ERROR`, `AGENT_TIMEOUT`, `CANCELLED`) |
+| `apps/server/src/agent/routes.ts` `agentRoutes` | `POST /api/agent/chat` | `200 AgentChatResponse` | `authenticate(services, true)`, exact `WEB_ORIGIN` CSRF, `30/min` rate limit, `no-store`, abort propagation | `400`, `401`, `403`, `409`, `429`, `500`, `502`, `503`, `504` |
+
+### P7A-002 migration deployment & hardening · Google Antigravity (Gemini Helium, High) · 2026-12-25
+
+- Hardened `packages/database/prisma/migrations/20261225000100_mcp_delegations/migration.sql` and deployed to hosted Supabase with owner authorization (`8/8` matching LF checksums).
+- Expanded `packages/database/src/client.ts` (`=12` RLS tables) and `scripts/verify-runtime.mjs` (full `mcp_delegations` isolation, CHECK, grant, revocation, and pooled reset assertions).
+- Enabled unconditional best-effort `revokeAllForUser()` on registered logout in `apps/server/src/auth/routes.ts`.

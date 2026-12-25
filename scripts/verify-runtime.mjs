@@ -42,7 +42,15 @@ async function verifyRuntime() {
  AND NOT has_column_privilege('twiggy.cart_items','id','UPDATE')
  AND NOT has_column_privilege('twiggy.cart_items','cart_id','UPDATE')
  AND NOT has_column_privilege('twiggy.cart_items','dish_id','UPDATE')
- AND (SELECT count(*) FROM pg_class WHERE relnamespace='twiggy'::regnamespace AND relname IN ('users','addresses','user_profiles','evaluation_tokens','carts','cart_items') AND relrowsecurity AND NOT has_table_privilege('anon',oid,'SELECT,INSERT,UPDATE,DELETE') AND NOT has_table_privilege('authenticated',oid,'SELECT,INSERT,UPDATE,DELETE'))=6 AS safe, pg_backend_pid() AS pid
+ AND NOT has_table_privilege('twiggy.mcp_delegations','DELETE,TRUNCATE')
+ AND NOT has_column_privilege('twiggy.mcp_delegations','id','UPDATE')
+ AND NOT has_column_privilege('twiggy.mcp_delegations','userId','UPDATE')
+ AND NOT has_column_privilege('twiggy.mcp_delegations','digest','UPDATE')
+ AND NOT has_column_privilege('twiggy.mcp_delegations','audience','UPDATE')
+ AND NOT has_column_privilege('twiggy.mcp_delegations','scope','UPDATE')
+ AND NOT has_column_privilege('twiggy.mcp_delegations','createdAt','UPDATE')
+ AND NOT has_column_privilege('twiggy.mcp_delegations','expiresAt','UPDATE')
+ AND (SELECT count(*) FROM pg_class WHERE relnamespace='twiggy'::regnamespace AND relname IN ('users','addresses','user_profiles','evaluation_tokens','carts','cart_items','mcp_delegations') AND relrowsecurity AND NOT has_table_privilege('anon',oid,'SELECT,INSERT,UPDATE,DELETE') AND NOT has_table_privilege('authenticated',oid,'SELECT,INSERT,UPDATE,DELETE'))=7 AS safe, pg_backend_pid() AS pid
  FROM pg_roles r WHERE rolname=current_user`);
     check(role?.safe);
     const context = (owner, sub, digest) =>
@@ -191,6 +199,96 @@ async function verifyRuntime() {
         ).rowCount === 1,
       );
       await verifyCheckout(client, context, check, a, b, cartA);
+
+      // Phase 7A: verify mcp_delegations RLS, least-privilege grants, constraints, expiry & revocation
+      const delId = randomUUID();
+      const delHash = randomBytes(32).toString("hex");
+      const otherDelHash = randomBytes(32).toString("hex");
+      const delCtx = (owner, sub, digest, delDigest) =>
+        client.query(
+          "SELECT set_config('twiggy.owner',$1,true),set_config('twiggy.subject',$2,true),set_config('twiggy.digest',$3,true),set_config('twiggy.delegation_digest',$4,true)",
+          [owner, sub, digest, delDigest],
+        );
+      const rejectSavepoint = async (label, sql, params) => {
+        let failed = false;
+        try {
+          await client.query(`SAVEPOINT ${label}`);
+          await client.query(sql, params);
+          await client.query(`RELEASE SAVEPOINT ${label}`);
+        } catch {
+          failed = true;
+          await client.query(`ROLLBACK TO SAVEPOINT ${label}`);
+        }
+        check(failed);
+      };
+      // Registered owner can issue a short-lived audience/scope-bound delegation
+      await delCtx(a, subject, "", delHash);
+      await client.query(
+        `INSERT INTO twiggy.mcp_delegations(id,"userId",digest,audience,scope,"createdAt","expiresAt") VALUES ($1,$2,$3,'mcp:twiggy',ARRAY['mcp:tools']::TEXT[],now(),now()+interval '5 minutes')`,
+        [delId, a, delHash],
+      );
+      // Bad audience, bad scope, >10m expiry, and non-hex digest must all fail CHECK constraints
+      await rejectSavepoint(
+        "del_bad_aud",
+        `INSERT INTO twiggy.mcp_delegations(id,"userId",digest,audience,scope,"createdAt","expiresAt") VALUES ($1,$2,$3,'other:api',ARRAY['mcp:tools']::TEXT[],now(),now()+interval '5 minutes')`,
+        [randomUUID(), a, otherDelHash],
+      );
+      await rejectSavepoint(
+        "del_bad_scope",
+        `INSERT INTO twiggy.mcp_delegations(id,"userId",digest,audience,scope,"createdAt","expiresAt") VALUES ($1,$2,$3,'mcp:twiggy',ARRAY['admin:all']::TEXT[],now(),now()+interval '5 minutes')`,
+        [randomUUID(), a, otherDelHash],
+      );
+      await rejectSavepoint(
+        "del_long_ttl",
+        `INSERT INTO twiggy.mcp_delegations(id,"userId",digest,audience,scope,"createdAt","expiresAt") VALUES ($1,$2,$3,'mcp:twiggy',ARRAY['mcp:tools']::TEXT[],now(),now()+interval '15 minutes')`,
+        [randomUUID(), a, otherDelHash],
+      );
+      await rejectSavepoint(
+        "del_bad_digest",
+        `INSERT INTO twiggy.mcp_delegations(id,"userId",digest,audience,scope,"createdAt","expiresAt") VALUES ($1,$2,'plaintext-not-sha256','mcp:twiggy',ARRAY['mcp:tools']::TEXT[],now(),now()+interval '5 minutes')`,
+        [randomUUID(), a],
+      );
+      // Evaluation user b cannot issue a delegation or read/revoke user a's delegation
+      await delCtx(b, "", hash, otherDelHash);
+      await rejectSavepoint(
+        "del_eval_forbidden",
+        `INSERT INTO twiggy.mcp_delegations(id,"userId",digest,audience,scope,"createdAt","expiresAt") VALUES ($1,$2,$3,'mcp:twiggy',ARRAY['mcp:tools']::TEXT[],now(),now()+interval '5 minutes')`,
+        [randomUUID(), b, otherDelHash],
+      );
+      check(
+        (await client.query("SELECT FROM twiggy.mcp_delegations WHERE id=$1", [delId])).rowCount ===
+          0,
+      );
+      check(
+        (
+          await client.query(`UPDATE twiggy.mcp_delegations SET "revokedAt"=now() WHERE id=$1`, [
+            delId,
+          ])
+        ).rowCount === 0,
+      );
+      // Lookup by exact delegation digest without owner works; revocation succeeds once only
+      await delCtx("", "", "", delHash);
+      check(
+        (await client.query("SELECT FROM twiggy.mcp_delegations WHERE digest=$1", [delHash]))
+          .rowCount === 1,
+      );
+      check(
+        (
+          await client.query(
+            `UPDATE twiggy.mcp_delegations SET "revokedAt"=now() WHERE digest=$1 AND "revokedAt" IS NULL`,
+            [delHash],
+          )
+        ).rowCount === 1,
+      );
+      check(
+        (
+          await client.query(
+            `UPDATE twiggy.mcp_delegations SET "revokedAt"=now() WHERE digest=$1 AND "revokedAt" IS NULL`,
+            [delHash],
+          )
+        ).rowCount === 0,
+      );
+      await delCtx("", "", "", "");
     } finally {
       await client.query("ROLLBACK");
     }
@@ -203,9 +301,9 @@ async function verifyRuntime() {
       rows: [clean],
     } = await pool.query(`SELECT pg_backend_pid() AS pid,
  COALESCE(current_setting('twiggy.owner',true),'')='' AND COALESCE(current_setting('twiggy.subject',true),'')=''
- AND COALESCE(current_setting('twiggy.digest',true),'')='' AND NOT EXISTS(SELECT FROM twiggy.users)
+ AND COALESCE(current_setting('twiggy.digest',true),'')='' AND COALESCE(current_setting('twiggy.delegation_digest',true),'')='' AND NOT EXISTS(SELECT FROM twiggy.users)
  AND NOT EXISTS(SELECT FROM twiggy.user_profiles) AND NOT EXISTS(SELECT FROM twiggy.evaluation_tokens)
- AND NOT EXISTS(SELECT FROM twiggy.addresses) AND NOT EXISTS(SELECT FROM twiggy.carts) AND NOT EXISTS(SELECT FROM twiggy.cart_items) AND NOT EXISTS(SELECT id FROM twiggy.restaurants) AND NOT EXISTS(SELECT id FROM twiggy.dishes) AND NOT EXISTS(SELECT FROM twiggy.orders) AND NOT EXISTS(SELECT FROM twiggy.order_previews) AND NOT EXISTS(SELECT FROM twiggy.order_items) AND NOT EXISTS(SELECT FROM twiggy.order_events) AND NOT EXISTS(SELECT FROM twiggy.idempotency_records) AS safe`);
+ AND NOT EXISTS(SELECT FROM twiggy.addresses) AND NOT EXISTS(SELECT FROM twiggy.carts) AND NOT EXISTS(SELECT FROM twiggy.cart_items) AND NOT EXISTS(SELECT id FROM twiggy.restaurants) AND NOT EXISTS(SELECT id FROM twiggy.dishes) AND NOT EXISTS(SELECT FROM twiggy.orders) AND NOT EXISTS(SELECT FROM twiggy.order_previews) AND NOT EXISTS(SELECT FROM twiggy.order_items) AND NOT EXISTS(SELECT FROM twiggy.order_events) AND NOT EXISTS(SELECT FROM twiggy.idempotency_records) AND NOT EXISTS(SELECT FROM twiggy.mcp_delegations) AS safe`);
     check(clean.safe && clean.pid === role.pid);
     console.log(
       "PASS: restricted login, RLS, two identity kinds, owned writes, checkout immutability, duplicate prevention and clean pooled reuse.",

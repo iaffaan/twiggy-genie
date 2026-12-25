@@ -76,8 +76,9 @@ model User {
   address    Address?
   token      EvaluationToken?
   cart       Cart?
-  previews   OrderPreview[]
-  replays    IdempotencyRecord[]
+  previews    OrderPreview[]
+  replays     IdempotencyRecord[]
+  delegations McpDelegation[]
 
   @@index([expiresAt])
   @@map("users")
@@ -275,4 +276,20 @@ model IdempotencyRecord {
   @@id([owner, operation, keyHash])
   @@index([expires])
   @@map("idempotency_records")
+}
+
+model McpDelegation {
+  id        String    @id @db.Uuid
+  userId    String    @db.Uuid
+  user      User      @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  digest    String    @unique
+  audience  String
+  scope     String[]
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+  expiresAt DateTime  @db.Timestamptz(3)
+  revokedAt DateTime? @db.Timestamptz(3)
+
+  @@index([userId, revokedAt, expiresAt])
+  @@index([expiresAt])
+  @@map("mcp_delegations")
 }

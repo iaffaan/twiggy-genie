@@ -4,7 +4,8 @@ import { toNodeHandler } from "@modelcontextprotocol/node";
 import express, { type ErrorRequestHandler, type RequestHandler, type Response } from "express";
 import { ipKeyGenerator, rateLimit } from "express-rate-limit";
 import cors from "cors";
-import { evaluationIdentity } from "../auth/routes.js";
+import { mcpPrincipal } from "../auth/routes.js";
+import { delegationStore, type DelegationStore } from "../auth/delegation.js";
 import { store } from "../auth/store.js";
 import type { Config } from "../config/env.js";
 import { createMcpServer, type RegisterTools } from "./server.js";
@@ -34,6 +35,7 @@ export function mcpEndpoint(
   version: string,
   repo = store,
   register?: RegisterTools,
+  delegations: DelegationStore = delegationStore,
 ) {
   const origins = config.MCP_ALLOWED_ORIGINS ?? [config.WEB_ORIGIN];
   let active = 0;
@@ -71,7 +73,7 @@ export function mcpEndpoint(
       else res.destroy();
     }, 45000).unref();
     try {
-      const identity = await evaluationIdentity(req, repo);
+      const identity = await mcpPrincipal(req, repo, delegations);
       if (controller.signal.aborted) return;
       if (!identity) {
         res.set("WWW-Authenticate", "Bearer");

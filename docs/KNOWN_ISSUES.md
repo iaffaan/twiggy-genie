@@ -65,3 +65,10 @@ Evidence comes from the [audit](DATASET_ANALYSIS.md) and local tooling checks. P
 - `K23` updated: owner genuinely verified registered-user `/approve` end-to-end with real Supabase account. External evaluation-bearer high-value approval remains fail-closed.
 - `K31` (resolved in `P6B2C-002`): Duplicate `"IST IST"` display in `/approve` fixed (`DEC-088`).
 - `K32` (resolved in `P6B2C-002`): Mismatched city/coordinate `4,360 min` travel estimate blocked via dataset-grounded `50 km` city serviceability check (`DELIVERY_LOCATION_UNSERVICEABLE`, `DEC-089`). Future Phase 8 can add user-friendly map picker / optional geolocation.
+
+### P7A-001 follow-up · Google Antigravity · 2026-12-25
+
+- `K33` (resolved on 2026-12-25 in `P7A-002`/`P7A-003`): Hardened additive migration `20261225000100_mcp_delegations` deployed to hosted Supabase (`8/8` matching LF checksums, SHA-256 `45f0adeaab8363af421b6106d8a161718c8b7295dc826ef5d6dae8a8e5f7a07f`), `client.ts` RLS count updated `11 → 12`, `scripts/verify-runtime.mjs` expanded & passing. Owner genuinely verified live registered-user `POST /api/agent/chat` (`2/2` delegations revoked, `0` active).
+- `K34` (open by design until Phase 7B/8): Consequential tools (`place_order`, `cancel_order`) are discovered via MCP `tools/list` but deterministically blocked server-side before hitting `/mcp` until the full interactive confirmation UI/workflow is implemented.
+- `K28` updated: Server-side registered-user MCP delegation (`tg_del_`) is deployed, RLS-verified, automated/runtime-test verified, and **owner-verified live with an existing logged-in browser session** (`DEC-090`, `DEC-092`).
+- `K30` observed on live Gemini-to-MCP runs: evaluation Hinglish (`46172`) `totalMs: 9278` (`geminiMs: 2859`, `mcpMs: 6419`, `8874` tokens); owner registered Test 1 `totalMs: 11511` (`geminiMs: 3134`, `mcpMs: 6961`, `8432` tokens); owner Test 2 `totalMs: 5166` (`geminiMs: 1629`, `mcpMs: 2397`). Optimization remains deferred to Phase 6D / 7B.

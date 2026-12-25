@@ -4,6 +4,9 @@ import { orderRoutes } from "./orders.js";
 import { cartRoutes } from "./cart.js";
 import { commerceRoutes } from "./commerce.js";
 import { identityRoutes, type Services } from "./auth/routes.js";
+import { readAgentConfig } from "./agent/config.js";
+import { agentRoutes } from "./agent/routes.js";
+import { createAgentService, type AgentService } from "./agent/service.js";
 import { ping } from "@twiggy/database";
 import { checkout, createOrderLifecycleService } from "@twiggy/commerce";
 import express, { type ErrorRequestHandler, type Response } from "express";
@@ -37,7 +40,13 @@ export function createApp(
   cart?: Parameters<typeof cartRoutes>[1],
   orders = checkout(),
   lifecycle = createOrderLifecycleService(),
+  agent?: AgentService,
 ) {
+  const agentService =
+    agent ??
+    createAgentService(readAgentConfig(process.env, config.PORT), {
+      delegations: services?.delegations,
+    });
   const app = express();
   app.disable("x-powered-by");
   app.use((req, res, next) => {
@@ -57,7 +66,13 @@ export function createApp(
   app.use(helmet());
   app.all(
     "/mcp",
-    ...mcpEndpoint(config, version, services?.repo, commerceTools(search, cart, orders, lifecycle)),
+    ...mcpEndpoint(
+      config,
+      version,
+      services?.repo,
+      commerceTools(search, cart, orders, lifecycle),
+      services?.delegations,
+    ),
   );
   app.use(
     cors({
@@ -100,6 +115,7 @@ export function createApp(
   app.use("/api", commerceRoutes(services, search));
   app.use("/api", cartRoutes(services, cart));
   app.use("/api", orderRoutes(config, services, orders, lifecycle));
+  app.use("/api", agentRoutes(config, services, agentService));
   app.use((_req, res) => sendError(res, 404, { code: "NOT_FOUND", message: "Route not found" }));
   app.use(handleError);
   return app;

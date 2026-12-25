@@ -602,3 +602,9 @@ Output (`structuredContent`):
 ### High-value approval boundary · P6B2C-001
 
 All **8** MCP tool names and schemas are unchanged. `preview_order` and `HIGH_VALUE_APPROVAL_REQUIRED` now point registered users to the trusted Twiggy `/approve` browser page while explicitly stating that evaluation bearer-only connections cannot self-approve above INR `2,000` (`DEC-086`, `DEC-087`). Forged flags (`approved`, `highValueApproved`, `confirmedTwice`, `skipApproval`, `requiresHighValueApproval`) are rejected before dispatch. No 9th mandatory MCP tool was added. `P6B2C-002` adds `DELIVERY_LOCATION_UNSERVICEABLE` message translation (`DEC-089`) and documents Phase 7A short-lived server-side registered-user MCP delegation (`DEC-090`).
+
+### Phase 7A MCP client & delegation update · `P7A-001`
+
+- Exact **8** production MCP tools, schemas, and guardrails remain completely unchanged (zero duplicate tools registered).
+- Added reusable server-side client [`apps/server/src/agent/mcp-client.ts`](../apps/server/src/agent/mcp-client.ts) using `@modelcontextprotocol/client@2.6.0` (moved into `@twiggy/server` runtime dependencies) to connect strictly over Streamable HTTP `/mcp`, validate all 8 required tools, enforce timeouts/abort propagation, sanitize errors, measure call latency, and close cleanly.
+- Updated [`apps/server/src/mcp/http.ts`](../apps/server/src/mcp/http.ts) to call `mcpPrincipal()`, accepting either existing `tg_eval_` bearers or short-lived, SHA-256-hashed, audience-scoped (`mcp:twiggy`), revocable `tg_del_` registered-user delegation bearers (`DEC-090`–`DEC-092`). Raw Supabase JWTs, cookies, and query parameters remain rejected (`401`). Additive migration `20261225000100_mcp_delegations` is **deployed and checksum-verified** (`8/8` matching LF checksums), and live registered-user delegation is **owner-verified (`P7A-003`, `2/2` revoked, `0` active)**. See [AI_AGENT.md](AI_AGENT.md).

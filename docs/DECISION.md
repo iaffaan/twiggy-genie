@@ -1801,3 +1801,83 @@ Append every meaningful technology, library choice or installation, algorithm, a
 - Affected files — Documentation only (`docs/DECISION.md`, `docs/AUTHENTICATION.md`, `docs/MCP.md`, `docs/HANDOFF.md`, `docs/DEVELOPMENT_PLAN.md`)
 - Verification method — Design proposal only; not implemented in Phase 6B-2C.
 - Related decisions — DEC-053, DEC-067, DEC-070, DEC-086
+
+## DEC-091 · Vercel AI SDK v7 and direct Google Gemini provider selection
+
+- Decision ID — DEC-091
+- Date — 2026-12-25
+- Agent — Google Antigravity (Model: Gemini Helium, Reasoning effort: High)
+- Development phase — 7A
+- Status — Accepted
+- Problem — Integrate Google Gemini (`gemini-3.1-flash-lite`) with official MCP client execution on Node `22.23.2` and Zod `4.6.7` without requiring a Vercel AI Gateway account.
+- Context — Live npm metadata confirmed `ai@7.1.20` and `@ai-sdk/google@4.0.149` share exact `@ai-sdk/provider@4.0.43` / `@ai-sdk/provider-utils@5.0.99`, require Node `>=22`, and accept Zod `^3.25.76 || ^4.1.8`. `@modelcontextprotocol/client@2.6.0` is already pinned in root devDependencies.
+- Selected approach — Install exact `ai@7.1.20`, `@ai-sdk/google@4.0.149`, and `@modelcontextprotocol/client@2.6.0` in `apps/server/package.json` (`--save-exact --no-fund --strict-peer-deps`). Use `createGoogleGenerativeAI({ apiKey })`, `generateText({ instructions, stopWhen: isStepCount(maxSteps), ... })`, and `jsonSchema()`. Default `GEMINI_MODEL` to `gemini-3.1-flash-lite`.
+- Alternatives considered — AI SDK v6 (`ai@6.0.353`), raw `@google/genai` SDK, or routing through Vercel AI Gateway.
+- Why this approach was selected — Latest stable v7/v4 pair natively supports Zod 4, `gemini-3.1-flash-lite`, streaming evolution in Phase 7B, direct API key authentication without AI Gateway, and `0` npm audit vulnerabilities.
+- Why other approaches were rejected — AI Gateway adds an unnecessary external account/proxy dependency; raw provider SDK duplicates multi-step tool loop and future streaming abstractions; v6 lags current docs and fixes.
+- Advantages — Direct Gemini API calls, strict TypeScript types, zero vulnerabilities, clean path to `streamText` in Phase 7B.
+- Disadvantages — Uses v7 renamed helpers (`instructions`, `isStepCount`, `totalUsage`).
+- Trade-offs and security implications — `GOOGLE_GENERATIVE_AI_API_KEY` stays strictly server-side (`loadRootEnvFallback` without overriding shell env).
+- Affected files — `apps/server/package.json`, `package-lock.json`, `apps/server/src/agent/{config,service}.ts`
+- Verification method — `npm audit` (`0` vulnerabilities), `tsc`, `build`, `tests/agent.test.ts`, and live `scripts/verify-agent.mjs`.
+- Related decisions — DEC-009, DEC-010, DEC-066
+
+## DEC-092 · Short-lived digest-only registered-user MCP delegation table (prepared locally)
+
+- Decision ID — DEC-092
+- Date — 2026-12-25
+- Agent — Google Antigravity (Model: Gemini Helium, Reasoning effort: High)
+- Development phase — 7A
+- Status — Accepted (hardened and deployed 2026-12-25 with owner authorization)
+- Problem — Implement `DEC-090` so registered users retain their real profile/cart/order history across `/mcp` without minting evaluation identities, exposing raw Supabase JWTs, or deploying unapproved hosted DB migrations.
+- Context — Hosted Supabase previously ran 7 applied migrations (11 RLS tables checked by `client.ts`).
+- Selected approach — Add `apps/server/src/auth/delegation.ts` (`tg_del_`, SHA-256 digest only, `audience='mcp:twiggy'`, `scope=['mcp:tools']`, `30–600s` TTL, immediate per-turn revocation + best-effort logout revocation), update `mcpPrincipal()` in `auth/routes.ts` and `mcp/http.ts`, harden and deploy `20261225000100_mcp_delegations/migration.sql` (strict `scope = ARRAY['mcp:tools']`, DB-level `users.kind = 'registered' AND active = true` in `issue_delegation`, ownership/digest in both `USING` and `WITH CHECK` of `revoke_delegation`), update `client.ts` (`=12` RLS tables) and `scripts/verify-runtime.mjs`. Refuse `tg_del_` on all REST endpoints (`401`).
+- Alternatives considered — Deploying migration without explicit owner approval, minting `tg_eval_` per registered user, or forwarding raw Supabase JWTs to `/mcp`.
+- Why this approach was selected — Respects the explicit migration-authorization boundary, enforces strict audience separation (`tg_del_` works ONLY on `/mcp`), and leaves existing hosted checks green.
+- Why other approaches were rejected — Unapproved deployment violates instructions; `tg_eval_` splits user identity/history; forwarding JWTs widens credential exposure.
+- Advantages — Complete production code + unit/HTTP isolation tests ready to activate immediately upon migration approval.
+- Disadvantages — Registered-user live chat returns `503 DELEGATION_MIGRATION_REQUIRED` until `20261225000100_mcp_delegations` is authorized and applied (`K33`).
+- Trade-offs and security implications — High-value approvals (`/api/orders/approvals/*`) continue refusing all bearer tokens.
+- Affected files — `packages/database/prisma/schema.prisma`, `packages/database/prisma/migrations/20261225000100_mcp_delegations/migration.sql`, `apps/server/src/auth/{delegation,routes}.ts`, `apps/server/src/mcp/http.ts`
+- Verification method — `tests/agent.test.ts` (registered delegation, expiry, audience, scope, revocation, cross-user isolation, `401` on REST/approvals, `P2021` safe fail-closed) + `db:migrate:status` showing pending migration only.
+- Related decisions — DEC-053, DEC-067, DEC-086, DEC-090
+
+## DEC-093 · Deterministic server-side blocking of consequential MCP tools in Phase 7A
+
+- Decision ID — DEC-093
+- Date — 2026-12-25
+- Agent — Google Antigravity (Model: Gemini Helium, Reasoning effort: High)
+- Development phase — 7A
+- Status — Accepted
+- Problem — Phase 7A must discover all 8 MCP tools without allowing Gemini to autonomously place or cancel orders before the complete interactive confirmation workflow exists.
+- Context — Prompt instructions alone cannot guarantee an LLM never invokes `place_order` or `cancel_order` under prompt injection or ambiguity.
+- Selected approach — Discover and validate all 8 tools via `connectTwiggyMcpClient()`, expose all 8 declarations to Gemini, and intercept `place_order` and `cancel_order` inside `checkToolAuthorization()` **before** dispatching `tools/call` to `/mcp`, returning structured blocked responses and recording them in `blockedActions` and `toolCalls` (`status: "blocked"`).
+- Alternatives considered — Hiding `place_order`/`cancel_order` from `tools/list`, or relying solely on system prompt instructions.
+- Why this approach was selected — Satisfies full 8-tool discovery validation while guaranteeing zero autonomous order placement or cancellation at the code layer.
+- Why other approaches were rejected — Prompt-only enforcement fails under adversarial text; skipping discovery breaks full contract validation.
+- Advantages — Auditable deterministic refusal, zero accidental orders during Phase 7A, clean unlock point for Phase 7B/8 confirmation UI.
+- Disadvantages — Users cannot complete placement/cancellation via chat until Phase 7B/8 wires trusted confirmation.
+- Trade-offs and security implications — Even `preview_order` strips raw `confirmationId` (`[HELD_SERVER_SIDE]`) before returning data to Gemini.
+- Affected files — `apps/server/src/agent/{guardrails,service}.ts`, `tests/agent.test.ts`
+- Verification method — `tests/agent.test.ts` proves `fakeMcp.callTool` is never called for `place_order`/`cancel_order` even when the model invokes both; live `scripts/verify-agent.mjs` creates `0` orders.
+- Related decisions — DEC-053, DEC-078, DEC-084, DEC-086
+
+## DEC-094 · Untrusted data envelope and Gemini-portable JSON Schema normalization
+
+- Decision ID — DEC-094
+- Date — 2026-12-25
+- Agent — Google Antigravity (Model: Gemini Helium, Reasoning effort: High)
+- Development phase — 7A
+- Status — Accepted
+- Problem — Defend against prompt injections inside catalogue text and prevent JSON Schema 2020-12 compatibility errors (`$schema`, `additionalProperties`, nullable `type: ["T","null"]`) in Gemini tool declarations (`K29`).
+- Context — `docs/MCP.md` flagged nullable warnings for Phase 7 adapter handling without altering MCP wire schemas.
+- Selected approach — Wrap every tool result returned to Gemini inside `{ untrusted_data: true, ok, data, summary_text }`, apply `sanitizeToolOutputForModel()` (replacing `confirmationId`/`challengeId`/tokens with `[HELD_SERVER_SIDE]` and redacting `tg_eval_`/`tg_del_`/`AIza`/`Bearer` patterns), and run `sanitizeJsonSchemaForGemini()` on input schema copies passed to AI SDK `jsonSchema()`. Keep MCP wire schemas untouched.
+- Alternatives considered — Altering MCP server `outputSchema`/`inputSchema` directly (risks breaking historical replay contracts) or forwarding raw tool JSON to Gemini.
+- Why this approach was selected — Preserves 100% MCP backwards compatibility (`DEC-081`) while keeping Gemini declarations portable and explicitly flagging retrieved data as untrusted.
+- Why other approaches were rejected — Changing MCP wire schemas breaks Phase 6B compatibility; raw forwarding leaks private fields.
+- Advantages — Zero MCP regression, deterministic redaction, clean Gemini tool-calling compatibility verified live.
+- Disadvantages — Output sanitization adds minor recursive object walk overhead (negligible vs Frankfurt RTT).
+- Trade-offs and security implications — System instructions + envelope + deterministic tool blocks provide defense in depth.
+- Affected files — `apps/server/src/agent/{guardrails,prompt,service}.ts`, `tests/agent.test.ts`
+- Verification method — `tests/agent.test.ts` (redaction, schema normalization, hostile prompt-injection payload) + live Hinglish regression.
+- Related decisions — DEC-074, DEC-081, DEC-083

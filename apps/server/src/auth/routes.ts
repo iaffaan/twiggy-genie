@@ -13,9 +13,16 @@ import { readServiceRadiusKm } from "@twiggy/commerce";
 import type { Config } from "../config/env.js";
 import { provider, type Provider } from "./provider.js";
 import { store, type Store } from "./store.js";
+import {
+  delegationDigest,
+  delegationPattern,
+  delegationStore,
+  MCP_AUDIENCE,
+  type DelegationStore,
+} from "./delegation.js";
 import { jwt, opaque, digest, newToken, lifetime } from "./tokens.js";
 
-export type Services = { auth: Provider; repo: Store };
+export type Services = { auth: Provider; repo: Store; delegations?: DelegationStore };
 const defaults = { auth: provider, repo: store };
 type Context = { user: Identity };
 function fail(res: Response, status: number, code: string, message: string) {
@@ -40,16 +47,41 @@ function limit(max: number) {
 function cookies(req: Request) {
   return parseCookie(req.headers.cookie ?? "");
 }
-function bearer(req: Request) {
+export function readBearerToken(req: Request) {
   if (req.headersDistinct.authorization?.length !== 1) return undefined;
   return /^Bearer ([A-Za-z0-9._-]{1,8192})$/i.exec(req.headers.authorization ?? "")?.[1];
 }
-// The remote transport accepts only opaque evaluation bearers. Never fall back to cookies or JWTs.
+// Accept only opaque evaluation bearers. Never fall back to cookies or JWTs.
 export async function evaluationIdentity(req: Request, repo: Store = store) {
-  const token = bearer(req);
+  const token = readBearerToken(req);
   if (!token || !opaque.test(token)) return null;
   const identity = await repo.evaluation(digest(token));
   return identity?.kind === "evaluation" ? identity : null;
+}
+// Accept only short-lived, audience-scoped, revocable registered-user MCP delegation tokens.
+export async function delegationIdentity(
+  req: Request,
+  delegations: DelegationStore = delegationStore,
+  expectedAudience = MCP_AUDIENCE,
+): Promise<Identity | null> {
+  const token = readBearerToken(req);
+  if (!token || !delegationPattern.test(token)) return null;
+  const resolved = await delegations.resolve(delegationDigest(token), expectedAudience);
+  if (!resolved || resolved.kind !== "registered") return null;
+  return { id: resolved.id, kind: "registered" };
+}
+// The MCP endpoint accepts opaque evaluation bearers OR server-issued registered-user delegations.
+// Raw Supabase JWTs, cookies, and query parameters are ALWAYS rejected.
+export async function mcpPrincipal(
+  req: Request,
+  repo: Store = store,
+  delegations: DelegationStore = delegationStore,
+): Promise<Identity | null> {
+  const token = readBearerToken(req);
+  if (!token) return null;
+  if (opaque.test(token)) return evaluationIdentity(req, repo);
+  if (delegationPattern.test(token)) return delegationIdentity(req, delegations, MCP_AUDIENCE);
+  return null;
 }
 
 export function authenticate(
@@ -59,7 +91,7 @@ export function authenticate(
   return async (req, res, next) => {
     const token =
       req.headers.authorization !== undefined
-        ? bearer(req)
+        ? readBearerToken(req)
         : allowCookie
           ? cookies(req).tg_access
           : undefined;
@@ -159,11 +191,18 @@ export function identityRoutes(config: Config, services: Services = defaults) {
   });
   routes.post("/auth/logout", async (req, res) => {
     const explicit = req.headers.authorization !== undefined;
-    let token = explicit ? bearer(req) : cookies(req).tg_access;
+    let token = explicit ? readBearerToken(req) : cookies(req).tg_access;
     if (explicit && token && opaque.test(token)) {
       const hash = digest(token);
       if (!(await repo.evaluation(hash))) return unauthorized(res);
       await repo.revoke(hash);
+      return res.sendStatus(204);
+    }
+    if (explicit && token && delegationPattern.test(token)) {
+      const activeDelegations = services.delegations ?? delegationStore;
+      const hash = delegationDigest(token);
+      if (!(await activeDelegations.resolve(hash, MCP_AUDIENCE))) return unauthorized(res);
+      await activeDelegations.revoke(hash);
       return res.sendStatus(204);
     }
     if (!explicit) {
@@ -172,7 +211,20 @@ export function identityRoutes(config: Config, services: Services = defaults) {
       if (value && (!token || !(await auth.verify(token))))
         token = (await auth.refresh(value))?.access;
     }
-    if (!token || !jwt.test(token) || !(await auth.logout(token))) return unauthorized(res);
+    if (!token || !jwt.test(token)) return unauthorized(res);
+    // Best-effort revocation of active registered-user MCP delegations before ending session.
+    try {
+      const subject = await auth.verify(token);
+      if (subject) {
+        const user = await repo.registered(subject);
+        if (user?.kind === "registered") {
+          await (services.delegations ?? delegationStore).revokeAllForUser(user.id);
+        }
+      }
+    } catch {
+      // Logout must still succeed and clear cookies even if delegation storage is unavailable.
+    }
+    if (!(await auth.logout(token))) return unauthorized(res);
     res.sendStatus(204);
   });
   routes.get("/auth/me", protect, (_req, res: Response<unknown, Context>) => {

@@ -1,4 +1,4 @@
-# Progress · P6B2C-002
+# Progress · P7A-003
 
 Use [ ] pending, [~] in progress, [!] blocked, [x] completed and [v] verified. Verification requires evidence for the specific check.
 
@@ -34,9 +34,10 @@ Use [ ] pending, [~] in progress, [!] blocked, [x] completed and [v] verified. V
 - [v] P6B2B-002 final review, owner `test:mcp:lifecycle -- 46170` PASS (`2/2` tokens revoked, `2` orders, `0` leftovers from earlier terminal attempts), `322/322` tests, `db:migrate:status`/`db:verify`/`test:runtime`, secret scan and Git checkpoint on `main`. Open: `K23` (6B-2C), `K24`, `K28`, `K29` (owner Inspector browser check of lifecycle tools, HTTPS, external clients), `K30`.
 - [x] P6B2C-001 registered-user browser high-value approval (`/api/orders/approvals/{pending,approve,reject}` + `/approve` Next.js page, zero migrations, zero new deps, `DEC-086`–`DEC-087`). Verified `330/330` tests (14 files), builds, `db:migrate:status`/`db:verify`/`test:runtime`, live `46171` (`test:mcp`, `test:mcp:checkout`, `unauth [401,401,401]`, `evalBearer [403,403,403]`, `5/5` tokens revoked, `1` synthetic order). Live real-Supabase `/approve` browser check awaits owner; evaluation bearer-only MCP stays fail-closed (`K23`, `K28`). Unstaged & uncommitted for review.
 - [v] P6B2C-002 owner genuine registered-user browser approval (`17` scenarios, `D2114` × 8 = INR `2,176` reject + approve + `PLACED`), duplicate `IST IST` fix (`DEC-088`), `50 km` city serviceability guard (`DELIVERY_LOCATION_UNSERVICEABLE`, `DEC-089`), Phase 7A delegation design (`DEC-090`), `334/334` tests across 15 files, full builds, secret scan and Git checkpoint on `main`. Open: eval-bearer external high-value approval (`K23`), `K24`, `K28`, `K29`, `K30`.
-- [ ] Phase 6B-2B tracking and cancellation adapters.
-- [ ] Phase 6B-2C external approval, including enrollment security review and real-host tests.
-- [ ] Phase 7 agent and context.
+- [x] P7A-001 Gemini AI agent foundation (`ai@7.1.20`, `@ai-sdk/google@4.0.149`, `@modelcontextprotocol/client@2.6.0`, `POST /api/agent/chat`, deterministic `place_order`/`cancel_order` block, `DEC-091`–`DEC-094`), live Hinglish regression PASS (`D0618`/`D1815`/`D2114`/`D2421`, `0` orders, token revoked), `npm.cmd run verify` PASS (`345/345` tests across 16 files, full builds). Local additive migration `20261225000100_mcp_delegations` prepared & **NOT deployed** awaiting owner authorization. See [AI_AGENT.md](AI_AGENT.md).
+- [v] P7A-002 authorized deployment of hardened `20261225000100_mcp_delegations` (`8/8` matching LF checksums, SHA-256 `45f0adeaab8363af421b6106d8a161718c8b7295dc826ef5d6dae8a8e5f7a07f`), `client.ts` RLS count `11 → 12`, `scripts/verify-runtime.mjs` delegation RLS/grant/constraint/revocation checks, production logout delegation revocation, `db:migrate:status`/`db:verify`/`test:runtime` PASS. Live registered-user browser chat awaits owner manual test.
+- [v] P7A-003 owner-verified live registered-user browser tests (`Test 1` Bengaluru veg + dairy/peanut exclusions → `D2114`/`D2421` only, `200`, `8432` tokens, `11511ms`; `Test 2` model refusal on `place_order`, `toolCalls: []`, `5166ms`), read-only hosted audit (`2/2` delegations revoked, `0` active, `8/8` checksums, `14/14` RLS tables, `120`/`3,000` untouched, `28` orders total), `345/345` tests (16 files), secret scan, and Git checkpoint on `main`. See [AI_AGENT.md](AI_AGENT.md).
+- [ ] Phase 7B streaming, persistent multi-turn state, and explicit confirmation workflow.
 - [ ] Phase 8 web interface.
 - [ ] Phase 9 tracking and memory.
 - [ ] Phase 10 end-to-end evaluations.
