@@ -1,4 +1,4 @@
-# Progress · P8B-002
+# Progress · P9A-002
 
 Use [ ] pending, [~] in progress, [!] blocked, [x] completed and [v] verified. Verification requires evidence for the specific check.
 
@@ -46,7 +46,9 @@ Use [ ] pending, [~] in progress, [!] blocked, [x] completed and [v] verified. V
 - [v] P8A-002 finalized Phase 8A web interface on `main` (owner browser-verified `/chat`, editorial UI, SSE streaming, timeout recovery, Rank `01`/`02` cards, `CART_RESTAURANT_CONFLICT` guardrail; auth-aware `/` cleanup, `/profile` read-only + edit split, continuous `<ol start={n}>` Markdown numbering, `"1 item"` pluralization, explicit `clear`→`add` cross-restaurant replace guidance; `18` test files / `369` tests, `0` warnings, Next.js `16.5.3` build). Phase 8B confirmation UX & Playwright E2E pending.
 - [v] P8B-002 finalized Phase 8B (Web Interface · G1 complete) on `main`: `CheckoutPreviewCard` / `CancellationConfirmCard`, `/approve` `"Back to chat"` high-contrast contrast fix, in-chat cookie-only `ApprovalsDrawer` (with pending badge), polished `CartPanel`, `icon.svg` favicon, `@playwright/test@1.66.1` G1 E2E suite (`4/4` passing, mocked API/SSE, `0` live orders / `0` Gemini calls), `18` Vitest files / `370` tests, `0` warnings, Next.js `16.5.3` build.
 - [v] Phase 8 web interface (8A published at `P8A-002`; 8B finalized & published at `P8B-002`).
-- [ ] Phase 9 tracking and memory.
+- [x] P9A-001 Phase 9A live order-tracking SSE (`GET /api/orders/:orderId/stream`, `Last-Event-ID` catch-up, pre-stream `404` isolation, stripped internal fields), `order-stream.ts` deduplicating reducer, accessible `OrdersDrawer` in `/chat`, `tests/order-stream.test.ts`, Playwright Gate 5 (`DEC-107`, zero migrations / zero live orders). Live owner browser check pending.
+- [v] P9A-002 finalized Phase 9A (Live Order-Tracking SSE, Orders drawer & sidebar polish) on `main`: `GET /api/orders/:orderId/stream`, `order-stream.ts`, `OrdersDrawer`, owner browser check (live `PLACED` order, `IST` timeline, status progression), `devIndicators: false` (`apps/web/next.config.ts`), 2×2 editorial sidebar footer grid, custom `EditorialLoader`, Icons8 food-cart illustration in `CartPanel`, `tests/order-stream.test.ts`, Playwright Gate 5 (`DEC-107`, zero migrations / zero new live orders).
+- [~] Phase 9 tracking and memory (9A finalized & published at `P9A-002`; 9B preference memory not started).
 - [ ] Phase 10 end-to-end evaluations.
 - [ ] Phase 11 bonus review.
 - [ ] Phase 12 security audit and deployment.

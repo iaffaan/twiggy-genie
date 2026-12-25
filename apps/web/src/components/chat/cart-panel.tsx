@@ -18,13 +18,17 @@ export function CartPanel({
   return (
     <aside aria-label="Live cart" className="flex h-full flex-col bg-[#FCFBF2] p-4 sm:p-5">
       <div className="flex items-center justify-between gap-2 border-b border-[#E5E4DA] pb-3">
-        <div className="flex items-center gap-2">
-          <span
+        <div className="flex items-center gap-2.5">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="https://img.icons8.com/clouds/1200/food-cart.jpg"
+            alt=""
             aria-hidden="true"
-            className="grid size-7 place-items-center rounded-lg border-[1.5px] border-[#141414] bg-[#F9A83B] text-sm shadow-[2px_2px_0_#141414]"
-          >
-            🛍
-          </span>
+            width={36}
+            height={36}
+            decoding="async"
+            className="size-9 shrink-0 rounded-lg border-[1.5px] border-[#141414] bg-white object-contain p-0.5 shadow-[2px_2px_0_#141414]"
+          />
           <h2 className="genie-serif text-2xl leading-none text-[#141414]">Your cart</h2>
           {cart && (
             <span className="genie-micro rounded-full bg-[#EED8FF] px-2 py-0.5 text-[#141414]">

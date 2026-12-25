@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import request from "supertest";
 import { describe, expect, it, vi } from "vitest";
+import * as db from "@twiggy/database";
 import { agentStreamEventSchema, type AgentStreamEvent, type Identity } from "@twiggy/shared";
 import { createApp } from "../apps/server/src/app.js";
 import { parseEnv } from "../apps/server/src/config/env.js";
@@ -225,11 +226,22 @@ describe("Phase 7B · Confirmation intent classifier & recommendation extraction
   });
 
   it("refuses silent memory_fallback when allowMemoryFallback is false (production)", async () => {
-    const store = createHybridConversationStore(createMemoryConversationStore(), {
-      allowMemoryFallback: false,
-    });
-    // Without DB configured in unit test, calling create throws rather than silently falling back
-    await expect(store.create({ id: randomUUID(), kind: "evaluation" })).rejects.toThrow();
+    const missingTable = Object.assign(new Error("relation missing"), { code: "42P01" });
+    const spy = vi.spyOn(db, "database").mockReturnValue({
+      $transaction: async () => {
+        throw missingTable;
+      },
+    } as unknown as ReturnType<typeof db.database>);
+    try {
+      const store = createHybridConversationStore(createMemoryConversationStore(), {
+        allowMemoryFallback: false,
+      });
+      await expect(store.create({ id: randomUUID(), kind: "evaluation" })).rejects.toMatchObject({
+        code: "CONVERSATION_STORAGE_UNAVAILABLE",
+      });
+    } finally {
+      spy.mockRestore();
+    }
     expect(new ConversationStorageError()).toMatchObject({
       code: "CONVERSATION_STORAGE_UNAVAILABLE",
     });

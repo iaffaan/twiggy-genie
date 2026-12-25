@@ -9,6 +9,7 @@ import {
   type PendingApprovalResponse,
 } from "@twiggy/shared";
 import { AccountError, call, feedback } from "../../lib/account";
+import { EditorialLoader } from "./editorial-loader";
 
 export function ApprovalsDrawer({
   state,
@@ -113,9 +114,9 @@ export function ApprovalsDrawer({
 
         <div className="mt-4 space-y-4">
           {loading && !state ? (
-            <p className="text-sm text-[#525148]" role="status">
-              Checking pending approvals…
-            </p>
+            <div className="py-8">
+              <EditorialLoader label="Checking pending approvals…" />
+            </div>
           ) : rejected && state?.status === "NONE" ? (
             <div className="genie-card bg-[#FCFBF2] p-4 text-center" role="status">
               <p className="text-sm font-bold text-[#141414]">Order rejected</p>

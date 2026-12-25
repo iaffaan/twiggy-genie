@@ -2121,3 +2121,23 @@ Append every meaningful technology, library choice or installation, algorithm, a
 - Affected files — `package.json`, `package-lock.json`, `playwright.config.ts`, `.gitignore`, `eslint.config.mjs`, `apps/web/src/lib/agent-stream.ts`, `apps/web/src/components/chat/{checkout-preview-card,cart-panel,chat-workspace}.tsx`, `apps/web/src/app/(account)/approve/page.tsx`, `tests/e2e/chat-phase8b.spec.ts`, `tests/web-phase8a.test.ts`
 - Verification method — `npm.cmd run verify` and `npm.cmd run test:e2e`.
 - Related decisions — DEC-096, DEC-104, DEC-105
+
+## DEC-107 · Owner-scoped live order-tracking SSE (`GET /api/orders/:orderId/stream`) with `Last-Event-ID` catch-up
+
+- Decision ID — DEC-107
+- Date — 2026-12-25
+- Agent — Google Antigravity (Model: Gemini Helium, Reasoning effort: High)
+- Development phase — 9A
+- Status — Accepted
+- Problem — Phase 9A required live order-tracking SSE updates (G3 in `REQUIREMENTS.md`; mapped as Phase 9A under `DEVELOPMENT_PLAN.md`) reusing `@twiggy/commerce` without new database migrations, duplicate business logic, cross-user leakage, or duplicate events on reconnect.
+- Context — `lifecycle.trackOrder()` already runs in `RepeatableRead` isolation with strict owner enforcement (`404 ORDER_NOT_FOUND`), returning monotonic `sequence` (`1..5`) events. `delivery.label` and `nextTransitionAt` are internal fields that must never leak over SSE.
+- Selected approach — Add `publicOrderTrackingSchema` (stripping `delivery.label` and `nextTransitionAt`) and `orderStreamEventSchema` (`snapshot`, `status_update`, `heartbeat`, `terminal`, `error`) in `packages/shared/src/lifecycle.ts`. Expose `GET /api/orders/:orderId/stream` in `apps/server/src/orders.ts`: validate ownership **before** sending SSE headers (`404` JSON on foreign/unknown), emit an immediate authoritative `snapshot` with `id: <maxSeq>`, emit missed `status_update` events strictly `> Last-Event-ID` on reconnect, poll `lifecycle.trackOrder()` on a clean bounded interval (injectable for tests), send heartbeats, close cleanly on terminal states (`DELIVERED`/`CANCELLED`) or disconnect (`clearInterval`/`clearTimeout` in `cleanup()`), and consume via `OrdersDrawer` (`apps/web/src/components/chat/orders-drawer.tsx`) with `order-stream.ts` timeline deduplication and bounded exponential reconnect backoff (max 5 attempts).
+- Alternatives considered — PostgreSQL `LISTEN/NOTIFY` trigger migration (deferred — requires new migration & pool listener connection; reusing `lifecycle.trackOrder()` needs zero schema changes); unauthenticated EventSource token in query string (rejected — leaks tokens into logs).
+- Why this approach was selected — Zero database migrations, zero duplicate commerce logic, strict pre-stream `404` isolation, safe `fetch` cookie/bearer auth, and deterministic `Last-Event-ID` catch-up.
+- Why other approaches were rejected — Query-string tokens leak secrets; `LISTEN/NOTIFY` adds unnecessary schema/connection overhead at current scale.
+- Advantages — Immediate snapshot + missed-event catch-up, zero duplicate timeline rows, automatic terminal close, strict internal-field redaction, full Vitest & Playwright coverage.
+- Disadvantages — Poll loop performs one owner-scoped `RepeatableRead` read per active open stream (acceptable at demo scale; revisit if scaling to thousands of concurrent listeners).
+- Trade-offs and security implications — Preserves RLS, `404` cross-user isolation, and `delivery.label`/`nextTransitionAt` stripping; never replays writes.
+- Affected files — `packages/shared/src/lifecycle.ts`, `apps/server/src/orders.ts`, `apps/web/src/lib/order-stream.ts`, `apps/web/src/components/chat/{orders-drawer,conversation-sidebar,chat-workspace}.tsx`, `tests/order-stream.test.ts`, `tests/e2e/chat-phase8b.spec.ts`
+- Verification method — `npm.cmd run verify` (`tests/order-stream.test.ts`) and `npm.cmd run test:e2e` (Gate 5).
+- Related decisions — DEC-065, DEC-082, DEC-106

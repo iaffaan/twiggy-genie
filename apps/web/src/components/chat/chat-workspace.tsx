@@ -42,6 +42,8 @@ import { ApprovalsDrawer } from "./approvals-drawer";
 import { CartPanel } from "./cart-panel";
 import { CancellationConfirmCard, CheckoutPreviewCard } from "./checkout-preview-card";
 import { ConversationSidebar } from "./conversation-sidebar";
+import { EditorialLoader } from "./editorial-loader";
+import { OrdersDrawer } from "./orders-drawer";
 import { RecommendationCards } from "./recommendation-cards";
 import { ToolStatusPill } from "./tool-status-pill";
 
@@ -81,6 +83,7 @@ export function ChatWorkspace() {
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
   const [approvalsOpen, setApprovalsOpen] = useState(false);
+  const [ordersOpen, setOrdersOpen] = useState(false);
   const [approvalState, setApprovalState] = useState<PendingApprovalResponse | null>(null);
   const [approvalLoading, setApprovalLoading] = useState(false);
 
@@ -217,6 +220,7 @@ export function ChatWorkspace() {
         setMobileSidebarOpen(false);
         setMobileCartOpen(false);
         setApprovalsOpen(false);
+        setOrdersOpen(false);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -543,6 +547,7 @@ export function ChatWorkspace() {
             setApprovalsOpen(true);
             void refreshApproval();
           }}
+          onOpenOrders={() => setOrdersOpen(true)}
           onSelect={(id) => void openConversation(id)}
           onCreate={() => void handleNewConversation()}
           onDelete={(id) => void handleDeleteConversation(id)}
@@ -574,6 +579,10 @@ export function ChatWorkspace() {
                 setMobileSidebarOpen(false);
                 setApprovalsOpen(true);
                 void refreshApproval();
+              }}
+              onOpenOrders={() => {
+                setMobileSidebarOpen(false);
+                setOrdersOpen(true);
               }}
               onSelect={(id) => void openConversation(id)}
               onCreate={() => void handleNewConversation()}
@@ -654,9 +663,8 @@ export function ChatWorkspace() {
           className="flex-1 overflow-y-auto px-4 py-5 pb-24 sm:px-6 lg:pb-6"
         >
           {convLoading ? (
-            <div className="mx-auto max-w-3xl space-y-4" aria-label="Loading conversation">
-              <div className="ml-auto h-12 w-2/3 animate-pulse rounded-2xl border border-[#E5E4DA] bg-white" />
-              <div className="h-28 w-4/5 animate-pulse rounded-2xl border border-[#E5E4DA] bg-white" />
+            <div className="mx-auto flex max-w-3xl flex-col items-center py-12">
+              <EditorialLoader label="Loading conversation…" />
             </div>
           ) : messages.length === 0 ? (
             <div className="mx-auto flex max-w-2xl flex-col items-center py-10 text-center sm:py-16">
@@ -889,6 +897,9 @@ export function ChatWorkspace() {
           onClose={() => setApprovalsOpen(false)}
         />
       )}
+
+      {/* Owner-scoped Live Order-Tracking SSE Drawer (Phase 9A) */}
+      {ordersOpen && <OrdersDrawer onClose={() => setOrdersOpen(false)} />}
     </div>
   );
 }

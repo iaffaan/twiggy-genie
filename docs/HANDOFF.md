@@ -2,6 +2,33 @@
 
 ## Current checkpoint
 
+P9A-002 (Phase 9A · Live Order-Tracking SSE, Orders Drawer & Sidebar Polish — final verified Git checkpoint; supersedes P9A-001) / Google Antigravity (Gemini Helium, High) / 2026-12-25. Published on `main`, parent commit `9c3a6f9` (`P8B-002`). Resolve this commit with `git log -1 --format=%H --grep="^feat: implement Phase 9A owner-scoped live order-tracking SSE, Orders drawer and sidebar polish$"`. Delivers owner-scoped `GET /api/orders/:orderId/stream` SSE endpoint reusing `lifecycle.trackOrder()` (zero DB migrations, pre-stream `404 ORDER_NOT_FOUND`, `publicOrderTrackingSchema` stripping `delivery.label` & `nextTransitionAt`, immediate `snapshot`, `Last-Event-ID` catch-up, heartbeats, clean terminal close & timer cleanup), `order-stream.ts` deduplicating parser/reducer, accessible `OrdersDrawer` in `/chat`, and four targeted UI polish upgrades: `apps/web/next.config.ts` (`devIndicators: false`), 2×2 editorial sidebar footer button grid (`Orders`, `Profile`, `Approvals`, `Home` with saffron pending badge), custom `EditorialLoader` 3-bar pill indicator (`#141414`/`#1652F0`/`#F9A83B` on `#EED8FF`, `prefers-reduced-motion` compliant) across conversation switches, Orders, and Approvals drawers, and Icons8 food-cart illustration in `CartPanel`. Zero DB/schema/migration/RLS changes; zero new live orders created.
+
+### Owner-performed browser verification (`P9A-002`, separate from automated tests)
+
+- Owner verified the **Orders** drawer in `/chat` using a genuine registered account, confirming live `PLACED` order display, `IST` timeline timestamps, status progression, and requesting the four targeted UI polish upgrades finalized in `P9A-002` (zero new live orders created).
+
+## Next authorized work
+
+Stop after publishing `P9A-002` to `origin/main`. Do **not** begin Phase 9B (preference memory/history/reset), Phase 10, or deploy the application without explicit authorization.
+
+## Historical P9A-001
+
+P9A-001 (Phase 9A · Live Order-Tracking SSE & Reconnection) / Google Antigravity (Gemini Helium, High) / 2026-12-25. Unstaged and uncommitted on `main`, parent commit `9c3a6f9` (`P8B-002`). Adds owner-scoped `GET /api/orders/:orderId/stream` SSE endpoint reusing `lifecycle.trackOrder()`, `order-stream.ts` deduplicating parser/reducer, and accessible `OrdersDrawer` in `/chat` (`DEC-107`). Superseded by `P9A-002`.
+
+### Phase 9A verification status
+
+- **Vitest (`npm.cmd run verify`, incl. `tests/order-stream.test.ts`):** `19` files / `374` tests passed (`0` ESLint warnings, Prettier clean, `26` docs / `107` decisions checked, Next.js `16.5.3` build passed). Covers owner-scoped `PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED` stream, `PLACED → CANCELLED` terminal close, cross-user `404` JSON denial before stream open, `Last-Event-ID` catch-up without duplicates, disconnect timer cleanup, `delivery.label`/`nextTransitionAt` redaction, and frontend deduplicating reducer ignoring backwards updates from terminal states.
+- **Playwright E2E (`npm.cmd run test:e2e`, `5/5` gates passed in `17.3s`, mocked API/SSE):** Gate 5 opens **Orders** drawer in `/chat`, receives `snapshot(seq=1)`, drops stream, automatically reconnects with `Last-Event-ID: 1`, receives missed `PREPARING` + `DELIVERED` `terminal`, and asserts 3 deduplicated timeline items with `IST` timestamps (`0` live orders, `0` Gemini calls).
+- **Fixes applied during verification:** Switched `parseEnv({ WEB_ORIGIN: "http://localhost:3000" })` → `parseEnv({})` in `tests/order-stream.test.ts` (Zod v4 `httpUrl()` rejects explicit `localhost`); added `hasNextPage: false` to mocked pagination in `tests/e2e/chat-phase8b.spec.ts`; replaced `.then(onFulfilled, onRejected)` with `async`/`try`/`catch` in `orders-drawer.tsx` so response parse errors never hang on `Loading your orders…`.
+- **Unverified live (owner step):** Live registered-user browser test of the **Orders** drawer against an existing real order (or newly authorized simulated order).
+
+## Next authorized work
+
+Stop at `P9A-001`. Leave all changes **unstaged and uncommitted** for owner review and manual verification. Do **not** commit, push, deploy, or begin Phase 9B (preference memory/history/reset) without explicit authorization.
+
+## Historical P8B-002
+
 P8B-002 (Phase 8 complete — final verified Git checkpoint; supersedes P8B-001) / Google Antigravity (Gemini Helium, High) / 2026-12-25. Published on `main`, parent commit `9f81b2c` (`P8A-002`). Resolve this commit with `git log -1 --format=%H --grep="^feat: implement Phase 8B checkout confirmation UX, in-chat approvals, cart polish and Playwright G1 E2E suite$"`. Delivers `CheckoutPreviewCard` & `CancellationConfirmCard` in `/chat` (backend deterministic state machine stays sole authority), `/approve` `"Back to chat"` high-contrast button fix (`#FFFFFF`, no underline via `.account .panel a:not(.primary):not(.genie-cta)`), in-chat cookie-only `ApprovalsDrawer` (with fresh password reauth & pending badge; standalone `/approve` preserved), polished `CartPanel` (illustrated empty state, storefront/ETA/bill-summary badges, dashed receipt divider, `aria-hidden` icons), crisp `apps/web/src/app/icon.svg` favicon, and deterministic 4-gate Playwright G1 E2E suite (`@playwright/test@1.66.1`, `DEC-106`, mocked API/SSE, 0 live orders / 0 Gemini calls). Zero DB/schema/migration/RLS changes.
 
 ### Owner-performed browser review (`P8B-002`, separate from automated tests)

@@ -10,6 +10,7 @@ export function ConversationSidebar({
   disabled,
   hasPendingApproval,
   onOpenApprovals,
+  onOpenOrders,
   onSelect,
   onCreate,
   onDelete,
@@ -21,6 +22,7 @@ export function ConversationSidebar({
   disabled: boolean;
   hasPendingApproval?: boolean;
   onOpenApprovals?: () => void;
+  onOpenOrders?: () => void;
   onSelect: (id: string) => void;
   onCreate: () => void;
   onDelete: (id: string) => void;
@@ -150,19 +152,67 @@ export function ConversationSidebar({
         )}
       </nav>
 
-      <div className="mt-4 flex items-center justify-between gap-2 border-t border-[#E5E4DA] pt-3 text-xs font-semibold">
+      <div className="mt-4 grid grid-cols-2 gap-2 border-t border-[#E5E4DA] pt-3">
+        {onOpenOrders && (
+          <button
+            type="button"
+            onClick={onOpenOrders}
+            className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#141414]/25 bg-white px-2.5 py-2 text-xs font-bold text-[#141414] transition-colors hover:border-[#141414] hover:bg-[#EED8FF]/45 hover:shadow-[2px_2px_0_#141414]"
+          >
+            <svg
+              viewBox="0 0 16 16"
+              className="size-3.5 shrink-0"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M3 2.5h10v11l-2-1.2-1.5 1.2-1.5-1.2-1.5 1.2-1.5-1.2L3 13.5z" />
+              <path d="M5.5 6h5M5.5 8.5h3.5" />
+            </svg>
+            <span>Orders</span>
+          </button>
+        )}
         <Link
           href="/profile"
-          className="text-[#141414] underline decoration-[#E5E4DA] underline-offset-2 hover:decoration-[#141414]"
+          className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#141414]/25 bg-white px-2.5 py-2 text-xs font-bold text-[#141414] transition-colors hover:border-[#141414] hover:bg-[#EED8FF]/45 hover:shadow-[2px_2px_0_#141414]"
         >
-          Profile
+          <svg
+            viewBox="0 0 16 16"
+            className="size-3.5 shrink-0"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <circle cx="8" cy="5.5" r="2.5" />
+            <path d="M3 13.5c.8-2.6 2.6-4 5-4s4.2 1.4 5 4" />
+          </svg>
+          <span>Profile</span>
         </Link>
         {onOpenApprovals ? (
           <button
             type="button"
             onClick={onOpenApprovals}
-            className="inline-flex cursor-pointer items-center gap-1.5 text-[#141414] underline decoration-[#E5E4DA] underline-offset-2 hover:decoration-[#141414]"
+            className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#141414]/25 bg-white px-2.5 py-2 text-xs font-bold text-[#141414] transition-colors hover:border-[#141414] hover:bg-[#F9A83B]/25 hover:shadow-[2px_2px_0_#141414]"
           >
+            <svg
+              viewBox="0 0 16 16"
+              className="size-3.5 shrink-0"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M8 2l5 2v4c0 3.2-2.2 5.4-5 6-2.8-.6-5-2.8-5-6V4z" />
+              <path d="M6 8l1.4 1.4L10.3 6.5" />
+            </svg>
             <span>Approvals</span>
             {hasPendingApproval && (
               <span
@@ -174,13 +224,29 @@ export function ConversationSidebar({
         ) : (
           <Link
             href="/approve"
-            className="text-[#141414] underline decoration-[#E5E4DA] underline-offset-2 hover:decoration-[#141414]"
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#141414]/25 bg-white px-2.5 py-2 text-xs font-bold text-[#141414] transition-colors hover:border-[#141414] hover:bg-[#F9A83B]/25 hover:shadow-[2px_2px_0_#141414]"
           >
-            Approvals
+            <span>Approvals</span>
           </Link>
         )}
-        <Link href="/" className="text-[#525148] hover:text-[#141414]">
-          Home
+        <Link
+          href="/"
+          className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#E5E4DA] bg-[#FCFBF2] px-2.5 py-2 text-xs font-bold text-[#525148] transition-colors hover:border-[#141414] hover:bg-white hover:text-[#141414] hover:shadow-[2px_2px_0_#141414]"
+        >
+          <svg
+            viewBox="0 0 16 16"
+            className="size-3.5 shrink-0"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M2.5 7.5L8 2.8l5.5 4.7" />
+            <path d="M4.2 6.8v6.2h7.6V6.8" />
+          </svg>
+          <span>Home</span>
         </Link>
       </div>
     </aside>

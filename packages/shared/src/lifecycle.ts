@@ -131,3 +131,67 @@ export const orderHistoryResponseSchema = z.strictObject({
   pagination: paginationSchema,
 });
 export type OrderHistoryResponse = z.infer<typeof orderHistoryResponseSchema>;
+
+// Public live-tracking projection: strictly omits internal fields (`delivery.label`, `nextTransitionAt`).
+export const publicOrderDeliverySchema = z.strictObject({
+  city: z.enum(cities),
+  simulated: z.boolean(),
+});
+
+export const publicOrderTrackingSchema = z.strictObject({
+  orderId: z.uuid(),
+  restaurant: orderRestaurantSchema,
+  delivery: publicOrderDeliverySchema,
+  items: z.array(orderSnapshotItemSchema).min(1),
+  subtotal: money,
+  deliveryFee: money,
+  total: money,
+  etaMinutes: money,
+  status: orderStatusSchema,
+  nextStatus: orderStatusSchema.nullable(),
+  simulationAccelerated: z.boolean(),
+  simulatorScheduled: z.boolean(),
+  timestamps: orderTimestampsSchema,
+  timeline: z.array(orderEventSchema).min(1),
+  cancellationEligible: z.boolean(),
+  cancellationReason: z.string().min(1).max(300).nullable(),
+});
+export type PublicOrderTracking = z.infer<typeof publicOrderTrackingSchema>;
+
+export const orderStreamEventSchema = z.discriminatedUnion("type", [
+  z.strictObject({
+    type: z.literal("snapshot"),
+    lastEventId: z.int().nonnegative(),
+    order: publicOrderTrackingSchema,
+  }),
+  z.strictObject({
+    type: z.literal("status_update"),
+    lastEventId: z.int().positive(),
+    orderId: z.uuid(),
+    event: orderEventSchema,
+    status: orderStatusSchema,
+    nextStatus: orderStatusSchema.nullable(),
+    cancellationEligible: z.boolean(),
+  }),
+  z.strictObject({
+    type: z.literal("heartbeat"),
+    timestamp: z.iso.datetime(),
+  }),
+  z.strictObject({
+    type: z.literal("terminal"),
+    lastEventId: z.int().nonnegative(),
+    orderId: z.uuid(),
+    status: z.enum(["DELIVERED", "CANCELLED"]),
+    order: publicOrderTrackingSchema,
+  }),
+  z.strictObject({
+    type: z.literal("error"),
+    code: z.string().min(1).max(64),
+    message: z.string().min(1).max(300),
+  }),
+]);
+export type OrderStreamEvent = z.infer<typeof orderStreamEventSchema>;
+
+export function isTerminalOrderStatus(status: OrderStatus): boolean {
+  return status === "DELIVERED" || status === "CANCELLED";
+}

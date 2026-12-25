@@ -942,3 +942,17 @@ flowchart TD
 | --- | --- | --- | --- | --- |
 | `apps/web/src/components/chat/checkout-preview-card.tsx` `CheckoutPreviewCard`, `CancellationConfirmCard` | Public `pendingCheckout`/`pendingCancellation` (no digest/raw ID), action callbacks | High-contrast preview/cancel confirmation UI with `formatCustomerTime()` IST expiry | Calls `sendMessage()` through normal SSE stream; high-value `> INR 2,000` directs user to `/approve` | Disabled while streaming |
 | `tests/e2e/chat-phase8b.spec.ts` | Intercepted `/api/**` routes against local Next.js build | 4 Playwright G1 acceptance tests | Zero live Gemini calls, zero DB writes, zero live orders | Fails on overflow, auto-replay, raw UTC ISO, or leaked confirm button |
+
+## Phase 9A · Live Order-Tracking SSE & Reconnection
+
+### P9A-001 session · Google Antigravity (Gemini Helium, High) · 2026-12-25
+
+- Files created — `apps/web/src/lib/order-stream.ts`, `apps/web/src/components/chat/orders-drawer.tsx`, `tests/order-stream.test.ts`.
+- Files modified — `packages/shared/src/lifecycle.ts`, `apps/server/src/orders.ts`, `apps/web/src/components/chat/{conversation-sidebar,chat-workspace}.tsx`, `tests/e2e/chat-phase8b.spec.ts`, `docs/{HANDOFF,PROGRESS,CHANGELOG,DECISION,FLOW,TESTING}.md`.
+- Decisions — `DEC-107`.
+
+| File and function | Purpose and inputs | Returns | Storage and side effects | Errors |
+| --- | --- | --- | --- | --- |
+| `apps/server/src/orders.ts` `GET /api/orders/:orderId/stream` | Authenticated `user`, `orderId`, optional `Last-Event-ID` header/query | `text/event-stream` (`snapshot`, `status_update`, `heartbeat`, `terminal`, `error`) | Reuses `lifecycle.trackOrder()` (`RepeatableRead`); clears intervals on close/terminal | `400` invalid ID/cursor, `401`, `404 ORDER_NOT_FOUND` before stream opens |
+| `apps/web/src/lib/order-stream.ts` `consumeOrderSseBuffer`, `reduceOrderStreamEvent`, `mergeOrderTimeline` | Rolling SSE chunk buffer, `OrderStreamEvent` | Deduplicated `OrderStreamState` sorted by `sequence` | Pure helpers; ignores backwards updates from terminal states | Counts invalid frames safely |
+| `apps/web/src/components/chat/orders-drawer.tsx` `OrdersDrawer` | Authenticated browser session | Live order tracker modal with step progression & `IST` timeline | Fetches `GET /api/orders` & streams `/stream` with bounded `Last-Event-ID` reconnect | Visible paused/error alert after max retries |

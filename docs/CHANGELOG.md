@@ -216,3 +216,18 @@ Finalized Phase 6B-2B Git checkpoint on `main`. Confirmed zero code defects acro
 - Upgraded `CartPanel` visual polish (illustrated empty basket SVG, header bag icon, restaurant/ETA badges, dashed receipt divider, `aria-hidden="true"` decorative marks).
 - Added crisp Next.js App Router SVG favicon (`apps/web/src/app/icon.svg`).
 - Verified `npm.cmd run verify` (`370/370` Vitest tests, `0` warnings, Next.js `16.5.3` build), `npm.cmd run test:e2e` (`4/4` Playwright G1 gates), secret/artifact scan, and published `P8B-002` to `origin/main`.
+
+## P9A-001 · 2026-12-25 · Google Antigravity (Gemini Helium, High)
+
+- Added `publicOrderTrackingSchema` (stripping `delivery.label` & `nextTransitionAt`), `orderStreamEventSchema`, and `isTerminalOrderStatus()` in `packages/shared/src/lifecycle.ts` (`DEC-107`).
+- Implemented owner-scoped `GET /api/orders/:orderId/stream` SSE endpoint in `apps/server/src/orders.ts` reusing `lifecycle.trackOrder()` with pre-stream `404 ORDER_NOT_FOUND` isolation, immediate `snapshot`, `Last-Event-ID` catch-up, heartbeats, clean terminal closure, and timer cleanup.
+- Added pure deduplicating `apps/web/src/lib/order-stream.ts` and accessible `apps/web/src/components/chat/orders-drawer.tsx` wired into `ConversationSidebar` and `ChatWorkspace` with bounded exponential reconnect backoff & `formatCustomerTime()` IST timeline.
+- Added `tests/order-stream.test.ts` and Playwright Gate 5 in `tests/e2e/chat-phase8b.spec.ts`. Zero DB migrations, zero live orders, zero Gemini calls, zero commits/pushes.
+
+## P9A-002 · 2026-12-25 · Google Antigravity (Gemini Helium, High)
+
+- Added `apps/web/next.config.ts` with `devIndicators: false` so Next.js DevTools no longer overlaps the bottom-left sidebar footer during local development.
+- Upgraded `ConversationSidebar` footer links into a 2×2 editorial button grid (`Orders`, `Profile`, `Approvals`, `Home`) with inline icons, neo-brutalist hover states, and saffron pending badge on `Approvals` while preserving exact labels, routes, and Playwright selectors.
+- Added reusable `apps/web/src/components/chat/editorial-loader.tsx` (animated 3-bar `#141414`/`#1652F0`/`#F9A83B` equalizer on `#EED8FF` pill, `prefers-reduced-motion` compliant) and wired it into conversation switching, `OrdersDrawer`, and `ApprovalsDrawer`.
+- Replaced `CartPanel` bag emoji icon with `https://img.icons8.com/clouds/1200/food-cart.jpg` (`<img>`, `alt=""`, `aria-hidden="true"`, `object-contain`, zero ESLint warnings).
+- Recorded owner-performed registered-user browser verification of live `PLACED` order display, `IST` timeline, and status progression (zero new live orders created); verified `npm.cmd run verify` (`374/374` Vitest tests, `0` warnings, Next.js `16.5.3` build), `npm.cmd run test:e2e` (`5/5` Playwright gates), secret/artifact scan, and published `P9A-002` to `origin/main`.

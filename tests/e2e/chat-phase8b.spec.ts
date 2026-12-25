@@ -423,4 +423,159 @@ test.describe("Phase 8B · G1 Web Acceptance Gates", () => {
     await expect(page.getByRole("link", { name: "Back to chat" })).toBeVisible();
     expect(ordersPlacedCounter.count).toBe(0);
   });
+
+  test("Gate 5 (Phase 9A): Live order tracking SSE updates, reconnects via Last-Event-ID without duplicates", async ({
+    page,
+  }) => {
+    const ordersPlacedCounter = { count: 0 };
+    await setupCommonMocks(page, { ordersPlacedCounter });
+
+    const ev1 = {
+      eventId: "88888888-8888-4888-8888-888888888801",
+      sequence: 1,
+      previousStatus: null,
+      status: "PLACED",
+      timestamp: "2026-12-25T12:00:00.000Z",
+      source: "checkout",
+      reason: null,
+    };
+    const ev3 = {
+      eventId: "88888888-8888-4888-8888-888888888803",
+      sequence: 3,
+      previousStatus: "ACCEPTED",
+      status: "PREPARING",
+      timestamp: "2026-12-25T12:00:45.000Z",
+      source: "simulator",
+      reason: null,
+    };
+    const ev5 = {
+      eventId: "88888888-8888-4888-8888-888888888805",
+      sequence: 5,
+      previousStatus: "OUT_FOR_DELIVERY",
+      status: "DELIVERED",
+      timestamp: "2026-12-25T12:01:30.000Z",
+      source: "simulator",
+      reason: null,
+    };
+    const baseOrder = {
+      orderId: ORDER_ID,
+      restaurant: { id: "R085", name: "Sweet Corner 85" },
+      delivery: { city: "Bengaluru", simulated: true },
+      items: [
+        {
+          dishId: "D2114",
+          name: "Mysore Masala Dosa",
+          quantity: 1,
+          unitPrice: 272,
+          subtotal: 272,
+          vegType: "veg",
+          jainFriendly: false,
+          spiceLevel: 4,
+          prepMinutes: 15,
+          allergens: [],
+          eligible: true,
+          reasons: [],
+        },
+      ],
+      subtotal: 272,
+      deliveryFee: 0,
+      total: 272,
+      etaMinutes: 20,
+      status: "PLACED",
+      nextStatus: "ACCEPTED",
+      simulationAccelerated: true,
+      simulatorScheduled: true,
+      timestamps: {
+        placedAt: ev1.timestamp,
+        updatedAt: ev1.timestamp,
+        acceptedAt: null,
+        preparingAt: null,
+        outForDeliveryAt: null,
+        deliveredAt: null,
+        cancelledAt: null,
+      },
+      timeline: [ev1],
+      cancellationEligible: true,
+      cancellationReason: null,
+    };
+
+    await page.route(`${API_BASE}/api/orders?page=1&limit=10`, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          items: [
+            {
+              orderId: ORDER_ID,
+              restaurant: { id: "R085", name: "Sweet Corner 85" },
+              delivery: { city: "Bengaluru", label: null, simulated: true },
+              itemCount: 1,
+              subtotal: 272,
+              deliveryFee: 0,
+              total: 272,
+              etaMinutes: 20,
+              status: "PLACED",
+              placedAt: ev1.timestamp,
+              updatedAt: ev1.timestamp,
+              deliveredAt: null,
+              cancelledAt: null,
+              cancellationEligible: true,
+              cancellationReason: null,
+              simulationAccelerated: true,
+            },
+          ],
+          pagination: { page: 1, limit: 10, total: 1, totalPages: 1, hasNextPage: false },
+        }),
+      }),
+    );
+
+    const seenLastEventIds: Array<string | undefined> = [];
+    let attempt = 0;
+    await page.route(`${API_BASE}/api/orders/${ORDER_ID}/stream`, (route) => {
+      seenLastEventIds.push(route.request().headers()["last-event-id"]);
+      attempt += 1;
+      if (attempt === 1) {
+        // First stream delivers snapshot(seq=1) then drops without terminal event -> triggers reconnect!
+        return route.fulfill({
+          status: 200,
+          contentType: "text/event-stream; charset=utf-8",
+          body: `id: 1\nevent: snapshot\ndata: ${JSON.stringify({ type: "snapshot", lastEventId: 1, order: baseOrder })}\n\n`,
+        });
+      }
+      // Second stream catches up missed seq=3 and duplicate seq=1, then terminal DELIVERED!
+      const finalOrder = {
+        ...baseOrder,
+        status: "DELIVERED",
+        nextStatus: null,
+        cancellationEligible: false,
+        timeline: [ev1, ev3, ev5],
+      };
+      const sse =
+        [
+          `id: 1\nevent: snapshot\ndata: ${JSON.stringify({ type: "snapshot", lastEventId: 1, order: baseOrder })}`,
+          `id: 3\nevent: status_update\ndata: ${JSON.stringify({ type: "status_update", lastEventId: 3, orderId: ORDER_ID, event: ev3, status: "PREPARING", nextStatus: "OUT_FOR_DELIVERY", cancellationEligible: false })}`,
+          `id: 5\nevent: terminal\ndata: ${JSON.stringify({ type: "terminal", lastEventId: 5, orderId: ORDER_ID, status: "DELIVERED", order: finalOrder })}`,
+        ].join("\n\n") + "\n\n";
+      return route.fulfill({
+        status: 200,
+        contentType: "text/event-stream; charset=utf-8",
+        body: sse,
+      });
+    });
+
+    await page.goto("/chat");
+    await page.getByRole("button", { name: "Orders", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Orders and live tracking" });
+    await expect(dialog).toBeVisible();
+
+    // After automatic reconnect via Last-Event-ID: 1 -> terminal Delivered with deduplicated timeline
+    await expect(dialog.getByTestId("order-connection-pill")).toHaveText("Delivered", {
+      timeout: 8000,
+    });
+    expect(seenLastEventIds[1]).toBe("1");
+    const items = dialog.getByTestId("order-timeline").locator("li");
+    await expect(items).toHaveCount(3);
+    await expect(dialog.getByTestId("order-timeline")).toContainText("IST");
+    expect(ordersPlacedCounter.count).toBe(0);
+  });
 });
