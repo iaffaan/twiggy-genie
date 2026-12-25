@@ -2161,3 +2161,23 @@ Append every meaningful technology, library choice or installation, algorithm, a
 - Affected files — `packages/shared/src/{preferences,index}.ts`, `packages/commerce/src/{preferences/index,index}.ts`, `apps/server/src/{preferences,app,agent/prompt,agent/service}.ts`, `apps/web/src/components/profile/preference-memory-section.tsx`, `apps/web/src/app/(account)/profile/page.tsx`, `tests/preference-memory.test.ts`, `tests/e2e/chat-phase8b.spec.ts`
 - Verification method — `npm.cmd run verify` (`tests/preference-memory.test.ts`) and `npm.cmd run test:e2e` (Gate 6).
 - Related decisions — DEC-028, DEC-046, DEC-103, DEC-107
+
+## DEC-109 · Remove manual lat/lng inputs on onboarding, add `TRUST_PROXY` and Next.js security headers
+
+- Decision ID — DEC-109
+- Date — 2026-12-26
+- Agent — Google Antigravity (Model: Gemini Helium, Reasoning effort: High)
+- Development phase — 10
+- Status — Accepted
+- Problem — Profile onboarding (reached immediately after `/signup`) forced customers to manually type raw decimal Latitude/Longitude coordinates; Express lacked configurable `trust proxy` for hosted TLS-terminating reverse proxies; Next.js lacked baseline response security headers.
+- Context — `@twiggy/shared` already exports deterministic `cityCentres` for all 6 catalogue cities, and backend `profileSchema` still expects valid `lat`/`lng`.
+- Selected approach — Remove raw visible `Latitude`/`Longitude` inputs from `apps/web/src/app/(account)/profile/page.tsx`; reuse `cityCentres` via `apps/web/src/lib/location-picker.ts` to auto-populate hidden `lat`/`lng` on city selection; add an optional `"Use my current location"` button (`navigator.geolocation`) with `"Using exact location"` pill, `"Use city center"` reset, and graceful inline fallback so onboarding is never blocked. Add optional `TRUST_PROXY` (`"true"`, `"false"`, or integer `1..10`, default `false`) to `apps/server/src/config/env.ts` and `app.set("trust proxy", config.TRUST_PROXY)` in `apps/server/src/app.ts`. Add `poweredByHeader: false` and baseline security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy: camera=(), microphone=(), geolocation=(self)`) to `apps/web/next.config.ts`. Document full production deployment and rollback in `docs/DEPLOYMENT.md`.
+- Alternatives considered — Making `lat`/`lng` optional on backend `profileSchema` (rejected — requires backend/serviceability changes when `cityCentres` already provides valid coordinates); hardcoding `app.set("trust proxy", 1)` unconditionally (rejected — safer as an explicit env var defaulting to `false` locally).
+- Why this approach was selected — Zero backend schema/migration changes, improved customer onboarding UX, reliable rate-limiting and `Secure` cookies behind hosted reverse proxies, and stronger frontend security headers.
+- Why other approaches were rejected — Unconditional `trust proxy` risks spoofed `X-Forwarded-For` on direct non-proxied deployments.
+- Advantages — Customers never type raw GPS coordinates, zero regressions to existing 50 km serviceability guards, production-ready deployment checklist.
+- Disadvantages — City-center coordinates are approximate until a user opts into `"Use my current location"`.
+- Trade-offs and security implications — `Permissions-Policy` permits `geolocation=(self)` strictly for the optional user-triggered button while disabling camera/microphone.
+- Affected files — `apps/web/src/lib/location-picker.ts`, `apps/web/src/app/(account)/profile/page.tsx`, `apps/web/next.config.ts`, `apps/server/src/config/env.ts`, `apps/server/src/app.ts`, `.env.example`, `docs/DEPLOYMENT.md`, `tests/{foundation,web-phase8a}.test.ts`
+- Verification method — `npm.cmd run verify` and `npm.cmd run test:e2e`.
+- Related decisions — DEC-028, DEC-089, DEC-108

@@ -1,4 +1,4 @@
-# Progress · P9B-002
+# Progress · P10-002
 
 Use [ ] pending, [~] in progress, [!] blocked, [x] completed and [v] verified. Verification requires evidence for the specific check.
 
@@ -50,7 +50,8 @@ Use [ ] pending, [~] in progress, [!] blocked, [x] completed and [v] verified. V
 - [v] P9A-002 finalized Phase 9A (Live Order-Tracking SSE, Orders drawer & sidebar polish) on `main`: `GET /api/orders/:orderId/stream`, `order-stream.ts`, `OrdersDrawer`, owner browser check (live `PLACED` order, `IST` timeline, status progression), `devIndicators: false` (`apps/web/next.config.ts`), 2×2 editorial sidebar footer grid, custom `EditorialLoader`, Icons8 food-cart illustration in `CartPanel`, `tests/order-stream.test.ts`, Playwright Gate 5 (`DEC-107`, zero migrations / zero new live orders).
 - [v] P9B-002 finalized Phase 9B (preference memory, `/profile` reset UI & global route-switching `EditorialLoader`) on `main`: owner browser check recorded, `apps/web/src/app/loading.tsx`, `RouteTransitionLoader` in `layout.tsx`, `20` Vitest files / `378` tests, `6/6` Playwright E2E gates (`DEC-108`, zero migrations / zero RLS changes / zero new live orders).
 - [v] Phase 9 tracking and memory (9A published at `P9A-002`; 9B finalized & published at `P9B-002` — Phase 9 G2/G3 complete).
-- [ ] Phase 10 end-to-end evaluations.
+- [v] P10-002 finalized Phase 10 (Final Hardening, Onboarding Location UX & Production Readiness) on `main`: canonical supported-cities `<select>` dropdown paired beside optional **"Use my current location"** GPS button (`SUPPORTED_CITIES`, `selectCityLocation`, zero raw lat/long inputs), `TRUST_PROXY`, Next.js security headers + `poweredByHeader: false`, `.env.example`, [DEPLOYMENT.md](DEPLOYMENT.md), `DEC-109`.
+- [v] Phase 10 end-to-end hardening and deployment readiness (complete locally at `P10-002`; external hosting deployment awaits owner execution).
 - [ ] Phase 11 bonus review.
 - [ ] Phase 12 security audit and deployment.
 - [ ] Phase 13 submission documentation and rehearsal.

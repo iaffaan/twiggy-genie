@@ -14,6 +14,13 @@ import {
   sanitizeMarkdownUrl,
   type SafeInlineNode,
 } from "../apps/web/src/lib/markdown-parser.js";
+import {
+  geolocationErrorMessage,
+  getCityCenterPoint,
+  resolveProfileCoordinates,
+  selectCityLocation,
+  SUPPORTED_CITIES,
+} from "../apps/web/src/lib/location-picker.js";
 
 function flattenText(nodes: SafeInlineNode[]): string {
   return nodes
@@ -447,5 +454,55 @@ describe("Phase 8A · Cart state synchronization", () => {
       "D2421",
     ]);
     expect(restored.find((m) => m.id === "a2")?.recommendations).toBeUndefined();
+  });
+});
+
+describe("Phase 10 · Signup/profile city-center auto-population & geolocation fallback", () => {
+  it("populates deterministic city centres without manual lat/lng and falls back gracefully on GPS errors", () => {
+    const blr = getCityCenterPoint("Bengaluru");
+    expect(blr).not.toBeNull();
+    expect(blr?.lat).toBeGreaterThan(12);
+    expect(blr?.lng).toBeGreaterThan(77);
+    expect(getCityCenterPoint("UnknownCity")).toBeNull();
+    expect(getCityCenterPoint("")).toBeNull();
+
+    // City default auto-populates valid coordinates.
+    const auto = resolveProfileCoordinates({
+      selectedCity: "Mumbai",
+      currentCoords: null,
+      source: "city_default",
+    });
+    expect(auto.source).toBe("city_default");
+    expect(auto.point).toEqual(getCityCenterPoint("Mumbai"));
+
+    // GPS coordinates are preserved when explicitly granted.
+    const gps = resolveProfileCoordinates({
+      selectedCity: "Mumbai",
+      currentCoords: { lat: 19.076, lng: 72.8777 },
+      source: "gps",
+    });
+    expect(gps).toEqual({ point: { lat: 19.076, lng: 72.8777 }, source: "gps" });
+
+    // Supported cities list matches canonical catalogue cities strictly.
+    expect([...SUPPORTED_CITIES].sort()).toEqual([
+      "Bengaluru",
+      "Chennai",
+      "Delhi",
+      "Hyderabad",
+      "Mumbai",
+      "Pune",
+    ]);
+
+    // Switching cities resets any prior exact-GPS override back to the new city center.
+    const switched = selectCityLocation("Delhi");
+    expect(switched.city).toBe("Delhi");
+    expect(switched.source).toBe("city_default");
+    expect(switched.point).toEqual(getCityCenterPoint("Delhi"));
+
+    // Unsupported or denied geolocation falls back cleanly with customer-safe wording.
+    expect(geolocationErrorMessage(1)).toContain("denied");
+    expect(geolocationErrorMessage(2)).toContain("selected city center");
+    expect(geolocationErrorMessage(3)).toContain("timed out");
+    expect(geolocationErrorMessage(undefined)).toContain("unavailable");
   });
 });

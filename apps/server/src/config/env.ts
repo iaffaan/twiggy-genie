@@ -25,6 +25,17 @@ const schema = z.object({
     .optional(),
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.string().regex(/^\d+$/).default("4000").transform(Number).pipe(z.int().min(1).max(65535)),
+  TRUST_PROXY: z
+    .union([
+      z.literal("true").transform(() => true),
+      z.literal("false").transform(() => false),
+      z
+        .string()
+        .regex(/^[1-9]\d?$/)
+        .transform(Number)
+        .pipe(z.int().min(1).max(10)),
+    ])
+    .default(false),
   WEB_ORIGIN: origin.default("http://localhost:3000"),
 });
 export type Config = z.infer<typeof schema>;

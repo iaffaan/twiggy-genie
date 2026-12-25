@@ -253,3 +253,16 @@ Finalized Phase 6B-2B Git checkpoint on `main`. Confirmed zero code defects acro
 - **`"one more"` / `"ek aur"` increment fast-path:** Added `parseSimpleQuantityDelta()` (`apps/server/src/agent/authorization.ts`), wired into the single-item real-MCP fast-path (`apps/server/src/agent/service.ts`), incrementing the active cart item without calling Gemini or triggering `CART_RESTAURANT_CONFLICT`.
 - **Human-friendly restaurant conflict copy:** Updated `formatTerminalBusinessReply()` (`apps/server/src/agent/service.ts`) so `CART_RESTAURANT_CONFLICT` returns natural customer wording naming the existing restaurant when known, never leaking raw error codes or developer instructions.
 - **Interactive `CartPanel` controls:** Wired `−`/`+` quantity steppers, item `Remove`, and `Clear` buttons directly to existing authenticated `PATCH`/`DELETE /api/cart*` routes with `expectedVersion` optimistic concurrency (`apps/web/src/lib/agent-api.ts`, `apps/web/src/components/chat/cart-panel.tsx`, `apps/web/src/components/chat/chat-workspace.tsx`), disabling controls while in flight and refreshing on `409` conflicts.
+
+## P10-001 · 2026-12-26 · Google Antigravity (Gemini Helium, High)
+
+- **Onboarding location UX (`DEC-109`):** Removed raw visible `Latitude`/`Longitude` inputs from `/profile` (`apps/web/src/app/(account)/profile/page.tsx`); added `apps/web/src/lib/location-picker.ts` reusing `@twiggy/shared` `cityCentres` to auto-populate hidden valid coordinates, plus optional `"Use my current location"` button (`navigator.geolocation`) with `"Using exact location"` pill, `"Use city center"` reset, and graceful fallback messaging.
+- **Production hardening:** Added optional `TRUST_PROXY` (`"true"`, `"false"`, or `1..10`, default `false`) in `apps/server/src/config/env.ts` and wired `app.set("trust proxy", config.TRUST_PROXY)` in `apps/server/src/app.ts`; added `poweredByHeader: false` and baseline HTTP security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy: camera=(), microphone=(), geolocation=(self)`) in `apps/web/next.config.ts`; updated `.env.example` with `TRUST_PROXY` and `MAX_SERVICE_RADIUS_KM`.
+- **Deployment runbook:** Created `docs/DEPLOYMENT.md` covering backend/frontend env vars, reverse-proxy settings, Supabase production checklist, post-deploy smoke tests, and rollback plan.
+- **Tests:** Added `TRUST_PROXY` config validation tests (`tests/foundation.test.ts`) and city-center/geolocation fallback tests (`tests/web-phase8a.test.ts`). Zero DB migrations, zero RLS changes, zero live orders, zero commits/pushes.
+
+## P10-002 · 2026-12-26 · Google Antigravity (Gemini Helium, High)
+
+- Grouped canonical supported-cities `<select>` dropdown (`SUPPORTED_CITIES` from `@twiggy/shared` `cityCentres`) directly alongside the optional **"Use my current location"** GPS button inside `/profile` (`apps/web/src/app/(account)/profile/page.tsx`), clearing any prior GPS override via `selectCityLocation()` on city switch.
+- Added unit assertions for `SUPPORTED_CITIES` and `selectCityLocation()` in `tests/web-phase8a.test.ts`.
+- Marked Phase 10 complete at `P10-002` after `npm.cmd run verify`, `npm.cmd run test:e2e`, secret/artifact scan, and push to `origin/main`.

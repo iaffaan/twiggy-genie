@@ -2,8 +2,15 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { cities, preferences, allergens, profileSchema, type Profile } from "@twiggy/shared";
+import { preferences, allergens, profileSchema, type GeoPoint, type Profile } from "@twiggy/shared";
 import { AccountError, call, profile, feedback } from "../../../lib/account";
+import {
+  geolocationErrorMessage,
+  getCityCenterPoint,
+  selectCityLocation,
+  SUPPORTED_CITIES,
+  type CoordinateSource,
+} from "../../../lib/location-picker";
 import { PreferenceMemorySection } from "../../../components/profile/preference-memory-section";
 
 const DIET_LABELS: Record<(typeof preferences)[number], string> = {
@@ -18,9 +25,27 @@ export default function ProfilePage() {
   const handleUnauthorized = useCallback(() => router.replace("/login"), [router]);
   const [user, setUser] = useState<Profile>();
   const [editing, setEditing] = useState(false);
+  const [selectedCity, setSelectedCity] = useState("");
+  const [coords, setCoords] = useState<GeoPoint | null>(null);
+  const [coordSource, setCoordSource] = useState<CoordinateSource>("city_default");
+  const [locating, setLocating] = useState(false);
+  const [locationNotice, setLocationNotice] = useState("");
   const [notice, setNotice] = useState("");
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
+
+  const hydrateLocation = useCallback((value: Profile) => {
+    const city = value.city ?? "";
+    setSelectedCity(city);
+    setLocationNotice("");
+    if (value.address) {
+      setCoords({ lat: value.address.lat, lng: value.address.lng });
+      setCoordSource(value.address.simulated ? "city_default" : "saved");
+    } else {
+      setCoords(getCityCenterPoint(city));
+      setCoordSource("city_default");
+    }
+  }, []);
 
   useEffect(() => {
     let current = true;
@@ -28,6 +53,7 @@ export default function ProfilePage() {
       (value) => {
         if (current) {
           setUser(value);
+          hydrateLocation(value);
           // Only open edit mode automatically if profile has never been completed.
           setEditing(!value.complete);
         }
@@ -41,33 +67,82 @@ export default function ProfilePage() {
     return () => {
       current = false;
     };
-  }, [router]);
+  }, [hydrateLocation, router]);
+
+  function handleCityChange(nextCity: string) {
+    const next = selectCityLocation(nextCity);
+    setSelectedCity(next.city);
+    setCoords(next.point);
+    setCoordSource(next.source);
+    setLocationNotice("");
+  }
+
+  function useCurrentLocation() {
+    setLocationNotice("");
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setLocationNotice(geolocationErrorMessage());
+      return;
+    }
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setCoords({
+          lat: Number(pos.coords.latitude.toFixed(6)),
+          lng: Number(pos.coords.longitude.toFixed(6)),
+        });
+        setCoordSource("gps");
+        setLocationNotice("");
+        setLocating(false);
+      },
+      (err) => {
+        setLocationNotice(geolocationErrorMessage(err.code));
+        if (!coords) {
+          setCoords(getCityCenterPoint(selectedCity));
+          setCoordSource("city_default");
+        }
+        setLocating(false);
+      },
+      { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 },
+    );
+  }
+
+  function resetToCityCenter() {
+    setCoords(getCityCenterPoint(selectedCity));
+    setCoordSource("city_default");
+    setLocationNotice("");
+  }
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const f = new FormData(event.currentTarget);
+    const resolvedCity = String(f.get("city") ?? selectedCity);
+    const resolvedCoords = coords ?? getCityCenterPoint(resolvedCity);
+    if (!resolvedCoords) {
+      return setNotice("Choose a supported city so we can set your delivery area.");
+    }
     const update = profileSchema.safeParse({
       displayName: f.get("displayName"),
       diet: f.get("diet"),
-      city: f.get("city"),
+      city: resolvedCity,
       allergens: f.getAll("allergens"),
       budget: Number(f.get("budget")),
       address: {
         label: f.get("label"),
         text: f.get("address"),
-        lat: Number(f.get("lat")),
-        lng: Number(f.get("lng")),
+        lat: resolvedCoords.lat,
+        lng: resolvedCoords.lng,
       },
     });
     setSaved(false);
     if (!update.success) {
-      return setNotice("Check your name, preferences, address and coordinates.");
+      return setNotice("Check your name, preferences, city and delivery address.");
     }
     setBusy(true);
     setNotice("");
     try {
       const updated = await profile(update.data);
       setUser(updated);
+      hydrateLocation(updated);
       setSaved(true);
       setEditing(false);
     } catch (error) {
@@ -246,6 +321,7 @@ export default function ProfilePage() {
               onClick={() => {
                 setSaved(false);
                 setNotice("");
+                hydrateLocation(user);
                 setEditing(true);
               }}
               className="genie-cta cursor-pointer px-5 py-2.5 text-sm font-bold"
@@ -269,15 +345,6 @@ export default function ProfilePage() {
             />
           </label>
           <label>
-            City
-            <select name="city" required defaultValue={user.city ?? ""}>
-              <option value="">Choose city</option>
-              {cities.map((c) => (
-                <option key={c}>{c}</option>
-              ))}
-            </select>
-          </label>
-          <label>
             Diet
             <select name="diet" required defaultValue={user.diet ?? ""}>
               <option value="">Choose diet</option>
@@ -297,6 +364,84 @@ export default function ProfilePage() {
               min="1"
               max="1000000"
               defaultValue={user.budget ?? 500}
+            />
+          </label>
+          <label>
+            Address label
+            <input
+              required
+              name="label"
+              maxLength={40}
+              defaultValue={user.address?.label ?? "Home"}
+            />
+          </label>
+          <div className="genie-card space-y-3 p-4 sm:col-span-2">
+            <div className="flex flex-wrap items-end gap-3">
+              <label className="min-w-48 flex-1">
+                City
+                <select
+                  name="city"
+                  required
+                  value={selectedCity}
+                  onChange={(e) => handleCityChange(e.target.value)}
+                >
+                  <option value="">Choose city</option>
+                  {SUPPORTED_CITIES.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                type="button"
+                disabled={locating || busy}
+                onClick={useCurrentLocation}
+                className="mb-0.5 cursor-pointer rounded-xl border-[1.5px] border-[#141414] bg-white px-4 py-3 text-xs font-bold text-[#141414] hover:bg-[#FCFBF2] disabled:opacity-50"
+              >
+                {locating ? "Locating…" : "Use my current location"}
+              </button>
+              {coordSource === "gps" && selectedCity && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={resetToCityCenter}
+                  className="mb-0.5 cursor-pointer rounded-xl border border-[#E5E4DA] bg-[#FCFBF2] px-3 py-3 text-xs font-semibold text-[#525148] hover:border-[#141414] hover:text-[#141414]"
+                >
+                  Use city center
+                </button>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="m-0 text-xs text-[#525148]">
+                Coordinates auto-populate from your selected city—no manual latitude/longitude
+                needed.
+              </p>
+              {coordSource === "gps" && (
+                <span
+                  role="status"
+                  className="genie-micro rounded-full bg-[#EED8FF] px-3 py-1 text-[#141414]"
+                >
+                  Using exact location
+                </span>
+              )}
+            </div>
+            {locationNotice && (
+              <p role="status" className="m-0 text-xs font-medium text-[#991B1B]">
+                {locationNotice}
+              </p>
+            )}
+            <input type="hidden" name="lat" value={coords?.lat ?? ""} />
+            <input type="hidden" name="lng" value={coords?.lng ?? ""} />
+          </div>
+          <label className="sm:col-span-2">
+            Delivery address
+            <input
+              required
+              name="address"
+              maxLength={300}
+              autoComplete="street-address"
+              defaultValue={user.address?.text ?? ""}
             />
           </label>
           <fieldset className="sm:col-span-2">
@@ -321,52 +466,6 @@ export default function ProfilePage() {
               Only the listed allergens are supported. An unlisted allergy cannot be checked.
             </small>
           </fieldset>
-          <label>
-            Address label
-            <input
-              required
-              name="label"
-              maxLength={40}
-              defaultValue={user.address?.label ?? "Home"}
-            />
-          </label>
-          <label>
-            Delivery address
-            <input
-              required
-              name="address"
-              maxLength={300}
-              autoComplete="street-address"
-              defaultValue={user.address?.text ?? ""}
-            />
-          </label>
-          <small className="sm:col-span-2">
-            Drop a pin in your preferred map app. Copy its decimal latitude first, then longitude.
-          </small>
-          <label>
-            Latitude
-            <input
-              required
-              type="number"
-              step="any"
-              min="-90"
-              max="90"
-              name="lat"
-              defaultValue={user.address?.lat}
-            />
-          </label>
-          <label>
-            Longitude
-            <input
-              required
-              type="number"
-              step="any"
-              min="-180"
-              max="180"
-              name="lng"
-              defaultValue={user.address?.lng}
-            />
-          </label>
           {notice && (
             <span role="alert" className="sm:col-span-2">
               {notice}
@@ -379,6 +478,7 @@ export default function ProfilePage() {
                 disabled={busy}
                 onClick={() => {
                   setNotice("");
+                  hydrateLocation(user);
                   setEditing(false);
                 }}
                 className="cursor-pointer rounded-xl border-[1.5px] border-[#141414] bg-white px-5 py-2.5 text-sm font-bold text-[#141414] hover:bg-[#FCFBF2]"

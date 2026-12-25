@@ -59,13 +59,23 @@ it("maps parser errors without exposing the body or stack", async () => {
   expect(result.text).not.toMatch(/private-marker|SyntaxError|stack/);
 });
 it("accepts valid config and strips unrelated values", () => {
-  expect(config).toEqual({ NODE_ENV: "production", PORT: 4555, WEB_ORIGIN: origin });
+  expect(config).toEqual({
+    NODE_ENV: "production",
+    PORT: 4555,
+    TRUST_PROXY: false,
+    WEB_ORIGIN: origin,
+  });
   expect(parseEnv({}).PORT).toBe(4000);
+  expect(parseEnv({ TRUST_PROXY: "1" }).TRUST_PROXY).toBe(1);
+  expect(parseEnv({ TRUST_PROXY: "true" }).TRUST_PROXY).toBe(true);
+  expect(parseEnv({ TRUST_PROXY: "false" }).TRUST_PROXY).toBe(false);
 });
 it.each([
   { PORT: "0" },
   { PORT: "65536" },
   { PORT: "1.5" },
+  { TRUST_PROXY: "0" },
+  { TRUST_PROXY: "yes" },
   { WEB_ORIGIN: "*" },
   { WEB_ORIGIN: "https://example.org/path" },
   { NODE_ENV: "unknown" },

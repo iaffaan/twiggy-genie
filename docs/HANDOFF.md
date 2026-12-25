@@ -2,11 +2,23 @@
 
 ## Current checkpoint
 
-P9B-002+ (Pre-Phase 10 UX & Agent Bugfix Pass — published on `main`, parent `6c6768f`) / Google Antigravity (Gemini Helium, High) / 2026-12-26. Resolve this commit with `git log -1 --format=%H --grep="^fix: anchor chat cards, enforce non-veg filter, humanize cart conflict and add interactive CartPanel controls$"`. Addresses all 6 issues caught during owner live `/chat` testing: timeline-anchored recommendation cards (`UiMessage.recommendations`), strict optional `vegType:"nonveg"` filter (keeping `profile.diet="nonveg"` unrestricted otherwise), saved profile city prompt rule, `"one more"`/`"ek aur"` real-MCP quantity increment fast-path, humanized `CART_RESTAURANT_CONFLICT` reply (no raw error codes or internal text), and interactive `CartPanel` `−`/`+`/`Remove`/`Clear` controls wired to existing `PATCH`/`DELETE /api/cart*` routes with `expectedVersion`. Zero DB migrations, zero RLS changes, zero catalogue edits, zero live orders created.
+P10-002 (Phase 10 complete — final verified Git checkpoint; supersedes P10-001) / Google Antigravity (Gemini Helium, High) / 2026-12-26. Published on `main`, parent commit `1cf70aa`. Resolve this commit with `git log -1 --format=%H --grep="^chore: finalize Phase 10 production hardening, city dropdown location UX and deployment runbook$"`. Pairs the canonical supported-cities `<select>` dropdown (`SUPPORTED_CITIES` from `@twiggy/shared` `cityCentres`) directly alongside the optional **"Use my current location"** GPS button on `/profile` (auto-populating hidden `lat`/`lng`, clearing GPS override on city switch, zero raw coordinate inputs), adds `TRUST_PROXY` (`apps/server/src/config/env.ts`, `apps/server/src/app.ts`), Next.js `poweredByHeader: false` + baseline security headers (`apps/web/next.config.ts`, `DEC-109`), updated `.env.example`, and production runbook in [DEPLOYMENT.md](DEPLOYMENT.md). Zero DB migrations, zero RLS changes, zero catalogue edits, zero live orders, zero external deployments performed.
+
+### Owner verification (`P10-002`)
+
+- Confirmed `/profile` location UX uses the supported restaurant cities dropdown paired with optional **"Use my current location"** button and zero raw lat/long inputs.
 
 ## Next authorized work
 
-Stop after publishing the pre-Phase 10 bugfix pass to `origin/main`. Do **not** begin Phase 10 (evaluation/deployment/final hardening) without explicit authorization.
+Stop after publishing `P10-002` to `origin/main`. **Phase 10 (Final Hardening, Onboarding Location UX & Production Readiness) is complete locally.** Do **not** deploy to any external hosting platform without explicit authorization.
+
+## Historical P10-001
+
+P10-001 (Phase 10 · Final Hardening, Onboarding Location UX & Production Readiness) / Google Antigravity (Gemini Helium, High) / 2026-12-26. Unstaged and uncommitted on `main`, parent commit `1cf70aa`. Superseded by `P10-002`.
+
+## Historical Pre-Phase 10 (`1cf70aa`)
+
+P9B-002+ (Pre-Phase 10 UX & Agent Bugfix Pass — published on `main` at `1cf70aa`, parent `6c6768f`) / Google Antigravity (Gemini Helium, High) / 2026-12-26.
 
 ## Historical P9B-002
 

@@ -61,6 +61,9 @@ export function createApp(
     });
   const app = express();
   app.disable("x-powered-by");
+  if (config.TRUST_PROXY !== false) {
+    app.set("trust proxy", config.TRUST_PROXY);
+  }
   app.use((req, res, next) => {
     const start = performance.now();
     res.once("finish", () =>
