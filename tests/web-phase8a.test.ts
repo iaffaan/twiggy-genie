@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  attachRecommendationsToMessages,
   consumeSseBuffer,
   createInitialStreamTurnState,
   formatRank,
   normalizeCartSnapshot,
   reduceAgentStreamEvent,
+  setMessageRecommendations,
+  type UiMessage,
 } from "../apps/web/src/lib/agent-stream.js";
 import {
   parseSafeMarkdown,
@@ -379,5 +382,70 @@ describe("Phase 8A · Cart state synchronization", () => {
     });
     expect(state.pendingCancellation).toBeNull();
     expect(state.orderCancelled?.previousStatus).toBe("PLACED");
+  });
+
+  it("anchors ranked recommendations beneath their owning assistant message on live SSE and restore", () => {
+    const recs = [
+      {
+        rank: 1,
+        restaurantId: "R085",
+        restaurantName: "Sweet Corner 85",
+        dishId: "D2114",
+        dishName: "Mysore Masala Dosa",
+        price: 272,
+        estimatedTotal: 272,
+        etaMinutes: 20,
+      },
+      {
+        rank: 2,
+        restaurantId: "R097",
+        restaurantName: "Dosa Junction 97",
+        dishId: "D2421",
+        dishName: "Chole Bhature",
+        price: 286,
+        estimatedTotal: 286,
+        etaMinutes: 26,
+      },
+    ];
+
+    // Live SSE: turn 1 produces recs; turn 2 is a CART_RESTAURANT_CONFLICT reply that follows BELOW.
+    let timeline: UiMessage[] = [
+      { id: "u1", role: "user", content: "Spicy veg under 300" },
+      { id: "a1", role: "assistant", content: "1. D2114 INR 272\n2. D2421 INR 286" },
+    ];
+    timeline = setMessageRecommendations(timeline, "a1", recs);
+    timeline = [
+      ...timeline,
+      { id: "u2", role: "user", content: "Add the second one" },
+      {
+        id: "a2",
+        role: "assistant",
+        content: "CART_RESTAURANT_CONFLICT: your cart already has items from R085.",
+      },
+    ];
+    expect(timeline.find((m) => m.id === "a1")?.recommendations?.map((r) => r.dishId)).toEqual([
+      "D2114",
+      "D2421",
+    ]);
+    expect(timeline.find((m) => m.id === "a2")?.recommendations).toBeUndefined();
+    const recOwnerIdx = timeline.findIndex((m) => m.id === "a1");
+    const laterTurnIdx = timeline.findIndex((m) => m.id === "a2");
+    expect(laterTurnIdx).toBeGreaterThan(recOwnerIdx);
+
+    // Restored history: re-attaches recs to `a1` (which cited D2114/D2421), NOT `a2`.
+    const restored = attachRecommendationsToMessages(
+      [
+        { id: "u1", role: "user", content: "Spicy veg under 300" },
+        { id: "a1", role: "assistant", content: "1. D2114 INR 272\n2. D2421 INR 286" },
+        { id: "u2", role: "user", content: "Add the second one" },
+        { id: "a2", role: "assistant", content: "Cart already has items from another restaurant." },
+      ],
+      recs,
+    );
+    expect(restored.find((m) => m.id === "a1")?.recommendations?.map((r) => r.dishId)).toEqual([
+      "D2114",
+      "D2421",
+    ]);
+    expect(restored.find((m) => m.id === "a2")?.recommendations).toBeUndefined();
   });
 });

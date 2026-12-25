@@ -172,7 +172,55 @@ export type UiMessage = {
   createdAt?: string;
   streaming?: boolean;
   interrupted?: boolean;
+  recommendations?: AgentRecommendationRef[];
 };
+
+/**
+ * Anchors a turn's recommendations directly on the owning assistant message so newer
+ * turns (e.g. cart conflict, follow-ups) always render BELOW the old recommendation cards.
+ */
+export function setMessageRecommendations(
+  messages: readonly UiMessage[],
+  messageId: string,
+  recommendations: readonly AgentRecommendationRef[],
+): UiMessage[] {
+  return messages.map((m) =>
+    m.id === messageId ? { ...m, recommendations: [...recommendations] } : m,
+  );
+}
+
+/**
+ * Re-attaches restored conversation recommendations strictly beneath the most recent
+ * assistant message that cites matching dish IDs (falling back to the last assistant
+ * message only when no dish ID appears in history).
+ */
+export function attachRecommendationsToMessages(
+  messages: readonly UiMessage[],
+  recommendations: readonly AgentRecommendationRef[],
+): UiMessage[] {
+  if (recommendations.length === 0 || messages.length === 0) return [...messages];
+  const dishIds = new Set(recommendations.map((r) => r.dishId.toUpperCase()));
+  let ownerIndex = -1;
+  let lastAssistantIndex = -1;
+
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const msg = messages[i]!;
+    if (msg.role !== "assistant") continue;
+    if (lastAssistantIndex === -1) lastAssistantIndex = i;
+    const citesRecommendation = Array.from(msg.content.matchAll(/\bD\d{4}\b/gi)).some((m) =>
+      dishIds.has(m[0].toUpperCase()),
+    );
+    if (citesRecommendation) {
+      ownerIndex = i;
+      break;
+    }
+  }
+  const targetIndex = ownerIndex !== -1 ? ownerIndex : lastAssistantIndex;
+  if (targetIndex === -1) return [...messages];
+  return messages.map((m, idx) =>
+    idx === targetIndex ? { ...m, recommendations: [...recommendations] } : m,
+  );
+}
 
 export type StreamTurnState = {
   conversationId: string | null;

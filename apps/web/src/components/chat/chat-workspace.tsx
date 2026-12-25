@@ -14,7 +14,6 @@ import {
   pendingApprovalResponseSchema,
   type AgentConversationSummary,
   type AgentPendingCancellation,
-  type AgentRecommendationRef,
   type AgentTimings,
   type AgentUsage,
   type PendingApprovalResponse,
@@ -22,16 +21,21 @@ import {
 } from "@twiggy/shared";
 import { AccountError, call, feedback, profile as loadProfile } from "../../lib/account";
 import {
+  clearCart,
   createConversation,
   deleteConversation,
   fetchCart,
   getConversation,
   listConversations,
+  removeCartItem,
   streamChat,
+  updateCartItemQuantity,
 } from "../../lib/agent-api";
 import {
+  attachRecommendationsToMessages,
   createInitialStreamTurnState,
   reduceAgentStreamEvent,
+  setMessageRecommendations,
   type ActiveToolState,
   type CartSnapshot,
   type PublicPendingCheckout,
@@ -60,13 +64,13 @@ export function ChatWorkspace() {
   const [conversations, setConversations] = useState<AgentConversationSummary[]>([]);
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
   const [messages, setMessages] = useState<UiMessage[]>([]);
-  const [recommendations, setRecommendations] = useState<AgentRecommendationRef[]>([]);
   const [pendingCheckout, setPendingCheckout] = useState<PublicPendingCheckout | null>(null);
   const [pendingCancellation, setPendingCancellation] = useState<AgentPendingCancellation | null>(
     null,
   );
   const [cart, setCart] = useState<CartSnapshot | null>(null);
   const [cartLoading, setCartLoading] = useState(false);
+  const [cartMutating, setCartMutating] = useState(false);
   const [cartError, setCartError] = useState("");
   const [listLoading, setListLoading] = useState(true);
   const [convLoading, setConvLoading] = useState(false);
@@ -123,6 +127,51 @@ export function ChatWorkspace() {
     }
   }, [router]);
 
+  const mutateCart = useCallback(
+    async (action: (version: number) => Promise<CartSnapshot | null>) => {
+      if (!cart || cartMutating || cartLoading) return;
+      setCartMutating(true);
+      setCartError("");
+      try {
+        const updated = await action(cart.version);
+        if (updated) {
+          setCart(updated);
+          setPendingCheckout(null);
+        }
+      } catch (error) {
+        if (error instanceof AccountError && error.status === 401) {
+          router.replace("/login");
+          return;
+        }
+        setCartError(feedback(error));
+        if (error instanceof AccountError && error.status === 409) {
+          void refreshCart();
+        }
+      } finally {
+        setCartMutating(false);
+      }
+    },
+    [cart, cartLoading, cartMutating, refreshCart, router],
+  );
+
+  const handleSetCartQuantity = useCallback(
+    (dishId: string, quantity: number) => {
+      void mutateCart((version) => updateCartItemQuantity(dishId, quantity, version));
+    },
+    [mutateCart],
+  );
+
+  const handleRemoveCartItem = useCallback(
+    (dishId: string) => {
+      void mutateCart((version) => removeCartItem(dishId, version));
+    },
+    [mutateCart],
+  );
+
+  const handleClearCart = useCallback(() => {
+    void mutateCart((version) => clearCart(version));
+  }, [mutateCart]);
+
   const refreshList = useCallback(async () => {
     setListLoading(true);
     try {
@@ -154,14 +203,16 @@ export function ChatWorkspace() {
         const detail = await getConversation(convId);
         setActiveConvId(detail.id);
         setMessages(
-          detail.messages.map((m) => ({
-            id: m.id,
-            role: m.role,
-            content: m.content,
-            createdAt: m.createdAt,
-          })),
+          attachRecommendationsToMessages(
+            detail.messages.map((m) => ({
+              id: m.id,
+              role: m.role,
+              content: m.content,
+              createdAt: m.createdAt,
+            })),
+            detail.recommendations ?? [],
+          ),
         );
-        setRecommendations(detail.recommendations ?? []);
         setPendingCheckout(detail.pendingCheckout ?? null);
         setPendingCancellation(detail.pendingCancellation ?? null);
         setMobileSidebarOpen(false);
@@ -238,7 +289,6 @@ export function ChatWorkspace() {
       const created = await createConversation();
       setActiveConvId(created.id);
       setMessages([]);
-      setRecommendations([]);
       setPendingCheckout(null);
       setPendingCancellation(null);
       setMobileSidebarOpen(false);
@@ -263,7 +313,6 @@ export function ChatWorkspace() {
         if (activeConvId === convId) {
           setActiveConvId(null);
           setMessages([]);
-          setRecommendations([]);
           setPendingCheckout(null);
           setPendingCancellation(null);
           setActiveTool(null);
@@ -344,7 +393,8 @@ export function ChatWorkspace() {
               );
             }
             if (event.type === "recommendations" && turnState.recommendations) {
-              setRecommendations(turnState.recommendations);
+              const recs = turnState.recommendations;
+              setMessages((prev) => setMessageRecommendations(prev, assistantMsgId, recs));
             }
             if (event.type === "checkout_preview" && turnState.pendingCheckout) {
               setPendingCheckout(turnState.pendingCheckout);
@@ -694,9 +744,8 @@ export function ChatWorkspace() {
             </div>
           ) : (
             <div className="mx-auto max-w-3xl space-y-4">
-              {messages.map((msg, idx) => {
+              {messages.map((msg) => {
                 const isUser = msg.role === "user";
-                const isLastAssistant = !isUser && idx === messages.length - 1;
                 return (
                   <article
                     key={msg.id}
@@ -738,9 +787,9 @@ export function ChatWorkspace() {
                       )}
                     </div>
 
-                    {isLastAssistant && recommendations.length > 0 && (
-                      <div className="w-full">
-                        <RecommendationCards items={recommendations} />
+                    {!isUser && msg.recommendations && msg.recommendations.length > 0 && (
+                      <div className="w-full" data-testid={`recommendations-${msg.id}`}>
+                        <RecommendationCards items={msg.recommendations} />
                       </div>
                     )}
                   </article>
@@ -856,8 +905,12 @@ export function ChatWorkspace() {
         <CartPanel
           cart={cart}
           loading={cartLoading}
+          mutating={cartMutating}
           error={cartError}
           onRefresh={() => void refreshCart()}
+          onSetQuantity={handleSetCartQuantity}
+          onRemoveItem={handleRemoveCartItem}
+          onClearCart={handleClearCart}
         />
       </div>
 
@@ -879,8 +932,12 @@ export function ChatWorkspace() {
             <CartPanel
               cart={cart}
               loading={cartLoading}
+              mutating={cartMutating}
               error={cartError}
               onRefresh={() => void refreshCart()}
+              onSetQuantity={handleSetCartQuantity}
+              onRemoveItem={handleRemoveCartItem}
+              onClearCart={handleClearCart}
               onCloseMobile={() => setMobileCartOpen(false)}
             />
           </div>

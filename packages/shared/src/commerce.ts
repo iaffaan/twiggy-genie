@@ -69,6 +69,7 @@ const filters = z
     maxEta: whole.optional(),
     maxDistance: numeric.optional(),
     diet: z.enum(preferences).optional(),
+    vegType: z.enum(["veg", "egg", "nonveg"]).optional(),
     jainFriendly: bool.optional(),
     excludeAllergens: exclusionsSchema.optional(),
     openOnly: bool.optional(),

@@ -68,6 +68,43 @@ export async function fetchCart(): Promise<CartSnapshot | null> {
   });
 }
 
+export async function updateCartItemQuantity(
+  dishId: string,
+  quantity: number,
+  expectedVersion: number,
+): Promise<CartSnapshot | null> {
+  return withSessionRefresh(async () => {
+    const res = await call(`cart/items/${encodeURIComponent(dishId)}`, "PATCH", {
+      quantity,
+      expectedVersion,
+    });
+    return normalizeCartSnapshot(await res.json());
+  });
+}
+
+export async function removeCartItem(
+  dishId: string,
+  expectedVersion: number,
+): Promise<CartSnapshot | null> {
+  return withSessionRefresh(async () => {
+    const res = await call(
+      `cart/items/${encodeURIComponent(dishId)}?expectedVersion=${encodeURIComponent(String(expectedVersion))}`,
+      "DELETE",
+    );
+    return normalizeCartSnapshot(await res.json());
+  });
+}
+
+export async function clearCart(expectedVersion: number): Promise<CartSnapshot | null> {
+  return withSessionRefresh(async () => {
+    const res = await call(
+      `cart?expectedVersion=${encodeURIComponent(String(expectedVersion))}`,
+      "DELETE",
+    );
+    return normalizeCartSnapshot(await res.json());
+  });
+}
+
 export type StreamChatOptions = {
   conversationId?: string;
   message: string;

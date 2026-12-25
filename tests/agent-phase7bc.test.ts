@@ -2,7 +2,13 @@ import { randomUUID } from "node:crypto";
 import request from "supertest";
 import { describe, expect, it, vi } from "vitest";
 import * as db from "@twiggy/database";
-import { agentStreamEventSchema, type AgentStreamEvent, type Identity } from "@twiggy/shared";
+import {
+  agentStreamEventSchema,
+  type AgentStreamEvent,
+  type Identity,
+  type Profile,
+} from "@twiggy/shared";
+import { eligibility, restrictions } from "@twiggy/commerce";
 import { createApp } from "../apps/server/src/app.js";
 import { parseEnv } from "../apps/server/src/config/env.js";
 import { provider } from "../apps/server/src/auth/provider.js";
@@ -15,6 +21,7 @@ import {
   classifyCancellationConfirmation,
   classifyCheckoutConfirmation,
   extractRecommendationsFromToolResult,
+  parseSimpleQuantityDelta,
   parseSimpleQuantityFollowUp,
   reconcileRecommendationsWithReply,
   resolveOrdinalReference,
@@ -1127,5 +1134,232 @@ describe("Phase 7B/7C · Timeout, business-error termination, fast-path & allerg
       "add_to_cart:add",
     ]);
     expect(res.reply).toContain("D2421");
+  });
+
+  it("enforces explicit vegType:'nonveg' excluding VEG/JAIN while keeping profile.diet:'nonveg' unrestricted", () => {
+    const profile: Profile = {
+      id: randomUUID(),
+      kind: "evaluation",
+      displayName: null,
+      city: "Bengaluru",
+      diet: "nonveg",
+      allergens: [],
+      budget: 650,
+      complete: true,
+      address: {
+        label: null,
+        text: null,
+        city: "Bengaluru",
+        lat: 12.9716,
+        lng: 77.5946,
+        simulated: true,
+      },
+    };
+    const items = [
+      { id: "V1", veg_type: "veg" as const, jain_friendly: false },
+      { id: "J1", veg_type: "veg" as const, jain_friendly: true },
+      { id: "E1", veg_type: "egg" as const, jain_friendly: false },
+      { id: "N1", veg_type: "nonveg" as const, jain_friendly: false },
+    ];
+
+    // No explicit vegType -> non-veg user can still browse veg, jain, egg, and non-veg.
+    const unrestrictedQuery = { sort: "relevance" as const, page: 1, limit: 20 };
+    const unrestrictedRules = restrictions(profile, unrestrictedQuery);
+    expect(
+      items
+        .filter(
+          (d) =>
+            eligibility(
+              { ...d, allergens: [], price: 200, spice_level: 3, prep_minutes: 15 },
+              true,
+              0,
+              unrestrictedQuery,
+              unrestrictedRules,
+            ).eligible,
+        )
+        .map((d) => d.id),
+    ).toEqual(["V1", "J1", "E1", "N1"]);
+
+    // Explicit vegType:'nonveg' -> strictly excludes VEG, JAIN, and EGG!
+    const nonVegQuery = {
+      vegType: "nonveg" as const,
+      sort: "relevance" as const,
+      page: 1,
+      limit: 20,
+    };
+    const nonVegRules = restrictions(profile, nonVegQuery);
+    expect(nonVegRules.categories).toEqual(["nonveg"]);
+    expect(
+      items
+        .filter(
+          (d) =>
+            eligibility(
+              { ...d, allergens: [], price: 200, spice_level: 3, prep_minutes: 15 },
+              true,
+              0,
+              nonVegQuery,
+              nonVegRules,
+            ).eligible,
+        )
+        .map((d) => d.id),
+    ).toEqual(["N1"]);
+
+    // Hard profile safety still wins: veg profile requesting vegType:'nonveg' yields zero categories.
+    const vegProfile: Profile = { ...profile, diet: "veg" };
+    expect(restrictions(vegProfile, nonVegQuery).categories).toEqual([]);
+
+    // Prompt enforces vegType:'nonveg' AND forbids asking for already-known profile city.
+    expect(GENIE_SYSTEM_INSTRUCTIONS).toContain('vegType:"nonveg"');
+    expect(GENIE_SYSTEM_INSTRUCTIONS).toContain("Aap kis city mein hain?");
+  });
+
+  it("increments the active cart item on 'one more' / 'ek aur' instead of triggering CART_RESTAURANT_CONFLICT", async () => {
+    expect(parseSimpleQuantityDelta("one more")).toEqual({ mode: "increment", delta: 1 });
+    expect(parseSimpleQuantityDelta("Add one more")).toEqual({ mode: "increment", delta: 1 });
+    expect(parseSimpleQuantityDelta("ek aur")).toEqual({ mode: "increment", delta: 1 });
+    expect(parseSimpleQuantityDelta("ek aur add kar do")).toEqual({ mode: "increment", delta: 1 });
+    expect(parseSimpleQuantityDelta("one more?")).toBeNull();
+    expect(parseSimpleQuantityDelta("don't add one more")).toBeNull();
+    expect(GENIE_SYSTEM_INSTRUCTIONS).toContain("one more");
+    expect(GENIE_SYSTEM_INSTRUCTIONS).toContain("ek aur");
+
+    const user: Identity = { id: randomUUID(), kind: "evaluation" };
+    const evalTok = newToken();
+    const convs = createMemoryConversationStore();
+    const conv = await convs.create(user, "Increment test");
+    // Prior search returned a dish from R097; active cart has D2114 from R085 (qty 1).
+    await convs.updateContext(user, conv.id, {
+      lastRecommendations: [
+        {
+          rank: 1,
+          restaurantId: "R097",
+          restaurantName: "Other Place",
+          dishId: "D2421",
+          dishName: "Other Dish",
+          price: 250,
+          estimatedTotal: 250,
+          etaMinutes: 25,
+        },
+      ],
+      activeConstraints: {},
+      lastCartVersion: 3,
+      pendingCheckout: null,
+      pendingCancellation: null,
+    });
+
+    const fakeMcp = makeFakeMcp((name, args) => {
+      if (name === "view_cart") {
+        return {
+          ok: true,
+          structuredContent: {
+            version: 3,
+            restaurant: { id: "R085", name: "Sweet Corner 85", isOpen: true },
+            items: [{ dishId: "D2114", name: "Mysore Masala Dosa", quantity: 1, subtotal: 272 }],
+            total: 272,
+          },
+        };
+      }
+      if (name === "add_to_cart" && args.action === "set" && args.dishId === "D2114") {
+        expect(args.quantity).toBe(2);
+        expect(args.expectedVersion).toBe(3);
+        return {
+          ok: true,
+          structuredContent: {
+            version: 4,
+            restaurant: { id: "R085", name: "Sweet Corner 85", isOpen: true },
+            items: [{ dishId: "D2114", name: "Mysore Masala Dosa", quantity: 2, subtotal: 544 }],
+            total: 544,
+          },
+        };
+      }
+      return {
+        ok: false,
+        errorCode: "CART_RESTAURANT_CONFLICT",
+        errorMessage: "Should never hit another restaurant!",
+      };
+    });
+
+    const runModel = vi.fn(async () => {
+      throw new Error("Should not call Gemini for unambiguous single-item 'one more'!");
+    });
+    const service = createAgentService(
+      readAgentConfig({ GOOGLE_GENERATIVE_AI_API_KEY: "k" }, 4000),
+      {
+        connectMcp: async () => fakeMcp,
+        conversations: convs,
+        vault: new ConfirmationVault(),
+        runModel,
+      },
+    );
+
+    const res = await service.chat({
+      user,
+      evaluationBearer: evalTok,
+      request: { conversationId: conv.id, message: "one more", history: [] },
+    });
+    expect(runModel).not.toHaveBeenCalled();
+    expect(fakeMcp.calls.map((c) => c.name)).toEqual(["view_cart", "add_to_cart"]);
+    expect(fakeMcp.calls[1]?.args.dishId).toBe("D2114");
+    expect(fakeMcp.calls[1]?.args.quantity).toBe(2);
+    expect(res.reply).toContain("quantity to 2");
+    expect(res.reply).toContain("D2114");
+  });
+
+  it("humanizes CART_RESTAURANT_CONFLICT without exposing raw codes or internal instructions", async () => {
+    const user: Identity = { id: randomUUID(), kind: "evaluation" };
+    const evalTok = newToken();
+    const fakeMcp = makeFakeMcp((name) => {
+      if (name === "view_cart") {
+        return {
+          ok: true,
+          structuredContent: {
+            version: 3,
+            restaurant: { id: "R085", name: "Sweet Corner 85", isOpen: true },
+            items: [{ dishId: "D2114", name: "Mysore Masala Dosa", quantity: 1, subtotal: 272 }],
+            total: 272,
+          },
+        };
+      }
+      return {
+        ok: false,
+        errorCode: "CART_RESTAURANT_CONFLICT",
+        errorMessage: "View the current cart and ask before switching restaurants.",
+      };
+    });
+
+    const service = createAgentService(
+      readAgentConfig({ GOOGLE_GENERATIVE_AI_API_KEY: "k" }, 4000),
+      {
+        connectMcp: async () => fakeMcp,
+        conversations: createMemoryConversationStore(),
+        vault: new ConfirmationVault(),
+        runModel: async ({ tools, abortSignal }) => {
+          await tools.view_cart!.execute!(
+            {},
+            { toolCallId: "vc", messages: [], abortSignal, context: {} },
+          );
+          await tools.add_to_cart!.execute!(
+            { action: "add", dishId: "D2421", expectedVersion: 3 },
+            { toolCallId: "ac", messages: [], abortSignal, context: {} },
+          );
+          return {
+            text: "ignored",
+            stepsCount: 1,
+            ttftMs: null,
+            usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+          };
+        },
+      },
+    );
+
+    const res = await service.chat({
+      user,
+      evaluationBearer: evalTok,
+      request: { message: "Add D2421", history: [] },
+    });
+    expect(res.reply).toContain("Sweet Corner 85");
+    expect(res.reply).toContain("Would you like me to remove them and add this item instead?");
+    expect(res.reply).not.toContain("CART_RESTAURANT_CONFLICT");
+    expect(res.reply).not.toContain("View the current cart");
   });
 });

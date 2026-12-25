@@ -72,7 +72,8 @@ export function restrictions(profile: Profile, q: Search) {
     return (
       compatible(profile.diet, item) &&
       compatible(q.diet ?? "nonveg", item) &&
-      (!jain || veg_type === "veg")
+      (!jain || veg_type === "veg") &&
+      (!q.vegType || veg_type === q.vegType)
     );
   });
   return {

@@ -2,7 +2,15 @@
 
 ## Current checkpoint
 
-P9B-002 (Phase 9 complete — final verified Git checkpoint; supersedes P9B-001) / Google Antigravity (Gemini Helium, High) / 2026-12-26. Published on `main`, parent commit `b27c53d` (`P9A-002`). Resolve this commit with `git log -1 --format=%H --grep="^feat: implement Phase 9B preference memory, /profile reset UI and global route transition loader$"`. Delivers zero-migration owner-scoped preference memory derived from non-cancelled `orders`/`order_items` after the latest immutable reset marker in `idempotency_records` (`operation = "preferences.memory_reset"`, `DEC-108`), `GET /api/preferences/memory`, `DELETE /api/preferences/memory`, `POST /api/preferences/reset`, fail-open soft-hint injection in `apps/server/src/agent/service.ts` + Rule `1c` (`Hard Constraint > Memory`), Editorial Warm Neo-Brutalism **Taste & Preference Memory** section on `/profile` with inline reset confirmation, plus global route-switching loading UI (`apps/web/src/app/loading.tsx` + `RouteTransitionLoader` mounted in `apps/web/src/app/layout.tsx`, `prefers-reduced-motion` compliant, zero SSR hydration mismatch, `6000ms` fallback timeout). Zero DB migrations, zero RLS changes, zero live orders created.
+P9B-002+ (Pre-Phase 10 UX & Agent Bugfix Pass — published on `main`, parent `6c6768f`) / Google Antigravity (Gemini Helium, High) / 2026-12-26. Resolve this commit with `git log -1 --format=%H --grep="^fix: anchor chat cards, enforce non-veg filter, humanize cart conflict and add interactive CartPanel controls$"`. Addresses all 6 issues caught during owner live `/chat` testing: timeline-anchored recommendation cards (`UiMessage.recommendations`), strict optional `vegType:"nonveg"` filter (keeping `profile.diet="nonveg"` unrestricted otherwise), saved profile city prompt rule, `"one more"`/`"ek aur"` real-MCP quantity increment fast-path, humanized `CART_RESTAURANT_CONFLICT` reply (no raw error codes or internal text), and interactive `CartPanel` `−`/`+`/`Remove`/`Clear` controls wired to existing `PATCH`/`DELETE /api/cart*` routes with `expectedVersion`. Zero DB migrations, zero RLS changes, zero catalogue edits, zero live orders created.
+
+## Next authorized work
+
+Stop after publishing the pre-Phase 10 bugfix pass to `origin/main`. Do **not** begin Phase 10 (evaluation/deployment/final hardening) without explicit authorization.
+
+## Historical P9B-002
+
+P9B-002 (Phase 9 complete — final verified Git checkpoint; supersedes P9B-001) / Google Antigravity (Gemini Helium, High) / 2026-12-26. Published on `main` at `6c6768f`, parent `b27c53d` (`P9A-002`).
 
 ### Owner-performed browser verification (`P9B-002`, separate from automated tests)
 

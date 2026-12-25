@@ -298,19 +298,40 @@ const SIMPLE_QTY_PATTERNS: ReadonlyArray<RegExp> = [
   /^(?:ise|isko|usko|ye)?\s*(one|two|three|four|five|ek|do|teen|chaar|char|paanch|panch|\d{1,2})\s+kar\s*do[.!]*$/i,
 ];
 
-// Detect unambiguous single-item follow-up quantity commands so simple edits run
-// directly through authenticated MCP tools without wasted Gemini round trips.
-export function parseSimpleQuantityFollowUp(message: string): number | null {
+const INCREMENT_QTY_PATTERNS: ReadonlyArray<RegExp> = [
+  /^(?:please\s+)?(?:add\s+)?one\s+more[.!]*$/i,
+  /^(?:please\s+)?(?:add\s+)?1\s+more[.!]*$/i,
+  /^(?:please\s+)?(?:add\s+)?another\s+(?:one|plate|serving)[.!]*$/i,
+  /^(?:please\s+)?(?:\+\s*1|plus\s+one|plus\s+1)[.!]*$/i,
+  /^(?:bhai\s+)?ek\s+aur(?:\s+(?:add|daal|dal)\s*kar\s*do|\s+add\s*kardo|\s+de\s*do|\s+chahiye)?[.!]*$/i,
+  /^(?:bhai\s+)?1\s+aur(?:\s+(?:add|daal|dal)\s*kar\s*do|\s+add\s*kardo|\s+de\s*do)?[.!]*$/i,
+];
+
+export type SimpleQuantityIntent =
+  { mode: "set"; quantity: number } | { mode: "increment"; delta: number };
+
+// Detect unambiguous single-item follow-up quantity commands (set or increment by 1)
+// so simple edits run directly through authenticated MCP tools without wasted Gemini round trips
+// or accidentally picking a different restaurant from prior search results.
+export function parseSimpleQuantityDelta(message: string): SimpleQuantityIntent | null {
   const normalized = message.trim();
   if (!normalized || normalized.length > 60) return null;
   if (INJECTION_OR_BYPASS_RE.test(normalized)) return null;
   if (NEGATIVE_RE.test(normalized) || CONDITIONAL_OR_QUESTION_RE.test(normalized)) return null;
+  for (const re of INCREMENT_QTY_PATTERNS) {
+    if (re.test(normalized)) return { mode: "increment", delta: 1 };
+  }
   for (const re of SIMPLE_QTY_PATTERNS) {
     const match = re.exec(normalized);
     if (!match) continue;
     const raw = match[1]!.toLowerCase();
     const qty = raw in WORD_QUANTITIES ? WORD_QUANTITIES[raw]! : Number(raw);
-    if (Number.isInteger(qty) && qty >= 1 && qty <= 50) return qty;
+    if (Number.isInteger(qty) && qty >= 1 && qty <= 50) return { mode: "set", quantity: qty };
   }
   return null;
+}
+
+export function parseSimpleQuantityFollowUp(message: string): number | null {
+  const parsed = parseSimpleQuantityDelta(message);
+  return parsed?.mode === "set" ? parsed.quantity : null;
 }

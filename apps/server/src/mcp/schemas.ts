@@ -38,6 +38,11 @@ const exclusions = z
 const diet = z
   .enum(preferences)
   .describe("Narrow the saved diet. Use veg for vegetarian or jain for Jain vegetarian.");
+const vegType = z
+  .enum(["veg", "egg", "nonveg"])
+  .describe(
+    "Filter to exact dish type (veg, egg, or nonveg). Use vegType:'nonveg' when the user explicitly requests non-veg/chicken/mutton/fish/meat dishes so veg and jain dishes are excluded.",
+  );
 const filters = {
   restaurantName: label,
   dishId,
@@ -55,6 +60,7 @@ const filters = {
   maxEta: money.describe("Maximum estimated delivery minutes including preparation."),
   maxDistance: z.number().nonnegative().describe("Maximum distance in km."),
   diet,
+  vegType,
   jainFriendly: z.boolean(),
   excludeAllergens: exclusions,
   sort: sortSchema,

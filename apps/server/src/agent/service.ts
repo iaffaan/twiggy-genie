@@ -32,7 +32,7 @@ import {
   classifyCancellationConfirmation,
   classifyCheckoutConfirmation,
   extractRecommendationsFromToolResult,
-  parseSimpleQuantityFollowUp,
+  parseSimpleQuantityDelta,
   reconcileRecommendationsWithReply,
   resolveOrdinalReference,
   withConversationLock,
@@ -292,6 +292,22 @@ function formatTerminalBusinessReply(
       parts.push("Your cart remains unchanged.");
     }
     return parts.join(" ");
+  }
+  if (errorCode === "CART_RESTAURANT_CONFLICT") {
+    const restObj =
+      cartSnapshot?.restaurant && typeof cartSnapshot.restaurant === "object"
+        ? (cartSnapshot.restaurant as Record<string, unknown>)
+        : null;
+    const restName =
+      typeof restObj?.name === "string" && restObj.name.trim()
+        ? restObj.name.trim()
+        : typeof details?.existingRestaurantName === "string" &&
+            details.existingRestaurantName.trim()
+          ? details.existingRestaurantName.trim()
+          : null;
+    return restName
+      ? `Your cart already contains items from ${restName}. Would you like me to remove them and add this item instead?`
+      : "Your cart already contains items from another restaurant. Would you like me to remove them and add this item instead?";
   }
   return `I could not complete that action (${errorCode}): ${errorMessage ?? "Please review your cart and restrictions."} Your cart remains unchanged.`;
 }
@@ -961,8 +977,8 @@ export function createAgentService(
         // Deterministic fast-path for unambiguous single-item quantity follow-ups
         // (e.g. "Make it two.", "Quantity 2 kar do"): executes genuine authenticated MCP
         // view_cart + add_to_cart(action:"set") without unnecessary Gemini round trips.
-        const simpleQty = parseSimpleQuantityFollowUp(request.message);
-        if (simpleQty !== null && !pendingCheckout && !pendingCancellation) {
+        const simpleQtyIntent = parseSimpleQuantityDelta(request.message);
+        if (simpleQtyIntent !== null && !pendingCheckout && !pendingCancellation) {
           emit({ type: "tool_started", tool: "view_cart", label: friendlyToolLabel("view_cart") });
           const viewRes = await activeClient.callTool(
             "view_cart",
@@ -1007,6 +1023,14 @@ export function createAgentService(
             ) {
               const singleItem = items[0] as Record<string, unknown>;
               const dishId = String(singleItem.dishId);
+              const currentQty =
+                typeof singleItem.quantity === "number" && Number.isInteger(singleItem.quantity)
+                  ? singleItem.quantity
+                  : 1;
+              const simpleQty =
+                simpleQtyIntent.mode === "increment"
+                  ? currentQty + simpleQtyIntent.delta
+                  : simpleQtyIntent.quantity;
               const expectedVersion =
                 request.expectedCartVersion ?? viewRes.structuredContent.version;
               const setArgs: Record<string, unknown> = {

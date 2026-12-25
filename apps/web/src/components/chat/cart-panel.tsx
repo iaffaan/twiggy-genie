@@ -5,16 +5,25 @@ import type { CartSnapshot } from "../../lib/agent-stream";
 export function CartPanel({
   cart,
   loading,
+  mutating = false,
   error,
   onRefresh,
+  onSetQuantity,
+  onRemoveItem,
+  onClearCart,
   onCloseMobile,
 }: {
   cart: CartSnapshot | null;
   loading: boolean;
+  mutating?: boolean;
   error: string;
   onRefresh: () => void;
+  onSetQuantity?: (dishId: string, quantity: number) => void;
+  onRemoveItem?: (dishId: string) => void;
+  onClearCart?: () => void;
   onCloseMobile?: () => void;
 }) {
+  const busy = loading || mutating;
   return (
     <aside aria-label="Live cart" className="flex h-full flex-col bg-[#FCFBF2] p-4 sm:p-5">
       <div className="flex items-center justify-between gap-2 border-b border-[#E5E4DA] pb-3">
@@ -37,14 +46,25 @@ export function CartPanel({
           )}
         </div>
         <div className="flex items-center gap-2">
+          {onClearCart && cart && cart.items.length > 0 && (
+            <button
+              type="button"
+              onClick={onClearCart}
+              disabled={busy}
+              aria-label="Clear cart"
+              className="genie-micro cursor-pointer rounded-lg border border-[#E5E4DA] bg-white px-2 py-1.5 text-[#991B1B] hover:border-[#991B1B] hover:bg-[#FEF2F2] disabled:opacity-50"
+            >
+              Clear
+            </button>
+          )}
           <button
             type="button"
             onClick={onRefresh}
-            disabled={loading}
+            disabled={busy}
             aria-label="Refresh cart"
             className="genie-micro cursor-pointer rounded-lg border border-[#E5E4DA] bg-white px-2.5 py-1.5 text-[#141414] hover:border-[#141414] disabled:opacity-50"
           >
-            {loading ? "Sync…" : "Refresh"}
+            {loading ? "Sync…" : mutating ? "Saving…" : "Refresh"}
           </button>
           {onCloseMobile && (
             <button
@@ -173,6 +193,62 @@ export function CartPanel({
                   <p className="mt-2 rounded-lg bg-[#F9A83B]/25 px-2 py-1 text-[11px] font-semibold text-[#141414]">
                     Ineligible: {item.reasons.join(", ") || "check restrictions"}
                   </p>
+                )}
+                {(onSetQuantity || onRemoveItem) && (
+                  <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-dashed border-[#E5E4DA] pt-2.5">
+                    {onSetQuantity ? (
+                      <div
+                        className="inline-flex items-center rounded-lg border border-[#141414] bg-[#FCFBF2]"
+                        role="group"
+                        aria-label={`Quantity controls for ${item.name ?? item.dishId}`}
+                      >
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => {
+                            if (item.quantity <= 1) {
+                              onRemoveItem?.(item.dishId);
+                            } else {
+                              onSetQuantity(item.dishId, item.quantity - 1);
+                            }
+                          }}
+                          aria-label={
+                            item.quantity <= 1
+                              ? `Remove ${item.name ?? item.dishId}`
+                              : `Decrease quantity of ${item.name ?? item.dishId}`
+                          }
+                          className="grid size-7 cursor-pointer place-items-center text-sm font-extrabold text-[#141414] hover:bg-[#EED8FF] disabled:cursor-not-allowed disabled:opacity-45"
+                        >
+                          −
+                        </button>
+                        <span className="min-w-7 px-1.5 text-center text-xs font-extrabold tabular-nums text-[#141414]">
+                          {item.quantity}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={busy || item.quantity >= 50}
+                          onClick={() => onSetQuantity(item.dishId, item.quantity + 1)}
+                          aria-label={`Increase quantity of ${item.name ?? item.dishId}`}
+                          className="grid size-7 cursor-pointer place-items-center text-sm font-extrabold text-[#141414] hover:bg-[#EED8FF] disabled:cursor-not-allowed disabled:opacity-45"
+                        >
+                          +
+                        </button>
+                      </div>
+                    ) : (
+                      <span />
+                    )}
+                    {onRemoveItem && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => onRemoveItem(item.dishId)}
+                        aria-label={`Remove ${item.name ?? item.dishId} from cart`}
+                        className="genie-micro cursor-pointer rounded-lg border border-transparent px-2 py-1 text-[#525148] hover:border-[#FECACA] hover:bg-[#FEF2F2] hover:text-[#991B1B] disabled:cursor-not-allowed disabled:opacity-45"
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
                 )}
               </li>
             ))}
