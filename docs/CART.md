@@ -231,3 +231,7 @@ New cart responses, including REST and durable snapshots, add effectiveDiet and 
 ## Cart after MCP checkout · P6B2A-001
 
 Pass the last observed version to preview_order as expectedVersion if available. Empty carts fail with EMPTY_CART. A successful preview leaves version, restrictions and items intact. A later edit that advances the version makes the preview stale, even if quantities are subsequently restored. A new preview replaces any earlier pending one. Placement uses the stored version and exact snapshot independently of the caller. Successful purchase increments once and clears the bought lines and temporary restrictions. Replaying that purchase with its original key returns the earlier receipt without touching today's cart. See [checkout](MCP.md#checkout-over-mcp).
+
+## Multi-turn agent cart integration · Phases 7B / 7C (`P7B-001`)
+
+`POST /api/agent/chat` and `/api/agent/chat/stream` use `add_to_cart` and `view_cart` exclusively over MCP, emit `cart_updated` events, track `lastCartVersion` in conversation context, and automatically invalidate any pending `pendingCheckout` + `ConfirmationVault` entry whenever `add_to_cart` mutates the cart. Live Scenarios B–D verified `"Pehla wala cart mein add kar do, budget strictly 300 maxTotal."` → `Cart v1, INR 272`, `"Make it two."` → `EXPLICIT_BUDGET_EXCEEDED`, `"Show my cart."` → unchanged `Cart v1, INR 272`. See [CONVERSATIONS_STREAMING.md](CONVERSATIONS_STREAMING.md).

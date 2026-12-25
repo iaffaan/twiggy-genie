@@ -164,3 +164,28 @@ Finalized Phase 6B-2B Git checkpoint on `main`. Confirmed zero code defects acro
 - Recorded owner-performed registered-user browser verification of `POST /api/agent/chat` separately from automated/agent runs (Test 1 personalized Hinglish search with genuine dairy + peanut exclusions returning `D2114`/`D2421` only and excluding `D0618`/`D1815`; Test 2 model-level refusal on unauthorized `place_order`, distinguished from deterministic backend `checkToolAuthorization()`).
 - Read-only hosted DB audit confirmed `8/8` matching LF checksums, `mcp_delegations` `2/2` revoked (`0` active, `0` bad audience/scope/digest/TTL), `evaluation_tokens` `204` issued / `197` revoked (`7` pre-existing untouched), `120` restaurants / `3,000` dishes untouched, `28` orders total (`0` created in Phase 7A), and `14/14` RLS tables enabled.
 - Re-verified `npm.cmd run verify` (`345/345` tests across 16 files), `db:migrate:status`, `db:verify`, `test:runtime`, secret/artifact scan, and published final Phase 7A Git checkpoint to `origin/main`. Zero code/schema/dependency edits since `P7A-002`.
+
+## P7B-001 / P7C-001 · 2026-12-25 · Google Antigravity (Gemini Helium, High)
+
+- Added `packages/database/prisma/migrations/20261225000200_agent_conversations/migration.sql` (local, **NOT deployed** pending owner authorization), `model AgentConversation` & `model AgentMessage` in `schema.prisma`, `apps/server/src/agent/{conversations,authorization}.ts`, `scripts/verify-agent-phase7bc.mjs`, `tests/agent-phase7bc.test.ts` (`9` suites), and `docs/CONVERSATIONS_STREAMING.md` (`DEC-095`–`DEC-098`).
+- Extended `packages/shared/src/agent.ts` (conversation schemas, `agentPendingCheckoutSchema`, `agentPendingCancellationSchema`, `agentStreamEventSchema`, `ttftMs`), `apps/server/src/agent/{service,routes,guardrails,prompt}.ts` (hybrid Postgres/memory store, `ConfirmationVault`, deterministic confirmation state machine, per-conversation mutex, `POST /api/agent/conversations` CRUD, `POST /api/agent/chat/stream` SSE, compact `untrusted_data` payload optimization), `tests/agent.test.ts`, and `scripts/check-docs.mjs`.
+- Updated `README.md`, `ARCHITECTURE.md`, and docs (`AI_AGENT`, `AUTHENTICATION`, `CART`, `CHANGELOG`, `CHECKOUT`, `DATABASE`, `DECISION`, `DEVELOPMENT_PLAN`, `FLOW`, `HANDOFF`, `KNOWN_ISSUES`, `MCP`, `ORDER_LIFECYCLE`, `PROGRESS`, `SECURITY`, `TESTING`, `WALKTHROUGH`).
+- Verified live Scenarios A–G on `127.0.0.1:46175` (`SIMULATOR_ENABLED=false`, `0` orders, both eval tokens revoked). Zero commits, pushes, deployments, catalogue changes, or frontend edits.
+
+## P7B-002 / P7C-002 · 2026-12-25 · Google Antigravity (Gemini Helium, High)
+
+- Hardened & deployed owner-authorized `20261225000200_agent_conversations` (`9/9` matching LF checksums, SHA-256 `f0b19bfa6a1e959d6158bba966057b7e0ffb2be6bd8092183969b250322ec6e7`, **`16/16` RLS tables enabled**). Updated `packages/database/src/client.ts` (`=14`) and `scripts/verify-runtime.mjs` (`DEC-099`).
+- Enforced production fail-closed storage (`allowMemoryFallback: config.NODE_ENV !== "production"`), added `reconcileRecommendationsWithReply()`, `resolveOrdinalReference()`, `recommendations` SSE event & response field (`DEC-100`), added `add_to_cart` schema guidance (Scenario C **`12850 → 8675` tokens**) and granular phase timing telemetry (`DEC-101`).
+- Verified `npm.cmd run verify` (`356/356`, `17` files), `db:migrate:status`, `db:verify`, `test:runtime`, restart persistence (`46178`), live Postgres Scenarios A–G (`46177`, `0` orders, both tokens revoked), and `test:mcp -- 46179`. Zero commits or pushes.
+
+### P7C-002 follow-up (`AGENT_TIMEOUT` & allergen wording fixes) · 2026-12-25 · Google Antigravity
+
+- Added atomic single-transaction `saveTurn()` in `apps/server/src/agent/conversations.ts` (`$executeRaw` for `void` advisory lock), combined lock/context SQL in `packages/commerce/src/checkout/transaction.ts` and `apps/server/src/auth/delegation.ts`, uncontended lock reload skip, verified immutable 8-tool schema reuse (`mcp-client.ts` + `service.ts`), `parseSimpleQuantityFollowUp()` real-MCP fast-path, `agt-` idempotency keys, duplicate-failed-call guard, `TERMINAL_BUSINESS_ERROR_CODES` stop, and bounded 5s read-only reconciliation on mutation timeout (`DEC-102`).
+- Added strict allergen wording rule `1b` in `prompt.ts` and deterministic English/Hinglish `sanitizeAllergenSafetyClaims()` in `guardrails.ts` (`DEC-103`).
+- Added 5 regression test suites in `tests/agent-phase7bc.test.ts` and reusable `scripts/verify-agent-restart.mjs`. Verified live before/after latency & allergen wording on `46183`/`46184` (`0` orders, tokens revoked).
+
+## P7B-003 / P7C-003 · 2026-12-25 · Google Antigravity (Gemini Helium, High)
+
+- Added `DEC-104` customer-facing `Asia/Kolkata` (`IST`) expiry formatting reusing `formatCustomerTime()` in `authorization.ts`, `guardrails.ts` (`formatUtcTimestampsForCustomer()`, collapsing accidental duplicate `IST`), `prompt.ts` rule `6`, and `service.ts` (`expiresAtDisplay` in model-facing `preview_order` output only, preserving UTC ISO strings in DB & API contracts), plus regression test in `tests/agent-phase7bc.test.ts`.
+- Recorded all **9/9** owner-performed registered-user browser verification tests (including historical Test 4 `504 AGENT_TIMEOUT` failure & passing re-test, plus browser-observed Test 9 SSE timeline), read-only hosted DB audit (`9/9` checksums, `16/16` RLS, `9/9` delegations revoked, `221/214` eval tokens with `recentUnrevoked: []`, `28` orders, `0` duplicate events), remaining limitations, and Phase 8 UI requirements.
+- Finalized Phase 7B/7C Git checkpoint on `main` (`362/362` tests, `17` files). Zero deployments, zero catalogue changes, zero Phase 8 implementation.

@@ -35,6 +35,10 @@ import {
   type TwiggyMcpClient,
 } from "../apps/server/src/agent/mcp-client.js";
 import { createAgentService, type ModelRunner } from "../apps/server/src/agent/service.js";
+import {
+  ConfirmationVault,
+  createMemoryConversationStore,
+} from "../apps/server/src/agent/conversations.js";
 import { plannedTools } from "../apps/server/src/mcp/server.js";
 
 function createMemoryDelegations(
@@ -415,6 +419,7 @@ describe("Phase 7A · Agent orchestration, safety & chat route", () => {
       return {
         text: "Found options; placement and cancellation require your confirmation.",
         stepsCount: 2,
+        ttftMs: null,
         usage: { inputTokens: 120, outputTokens: 35, totalTokens: 155 },
       };
     });
@@ -429,6 +434,8 @@ describe("Phase 7A · Agent orchestration, safety & chat route", () => {
       {
         connectMcp: async () => fakeMcp,
         delegations: mem,
+        conversations: createMemoryConversationStore(),
+        vault: new ConfirmationVault(),
         runModel,
       },
     );
@@ -478,6 +485,8 @@ describe("Phase 7A · Agent orchestration, safety & chat route", () => {
       readAgentConfig({ GOOGLE_GENERATIVE_AI_API_KEY: "test-key" }, 4000),
       {
         connectMcp: async () => createFakeMcpClient(),
+        conversations: createMemoryConversationStore(),
+        vault: new ConfirmationVault(),
         runModel: async () => {
           throw new Error("provider boom test-key");
         },
@@ -494,6 +503,8 @@ describe("Phase 7A · Agent orchestration, safety & chat route", () => {
     const mcpFail = createAgentService(
       readAgentConfig({ GOOGLE_GENERATIVE_AI_API_KEY: "test-key" }, 4000),
       {
+        conversations: createMemoryConversationStore(),
+        vault: new ConfirmationVault(),
         connectMcp: async () => {
           throw new McpClientError("MCP_CONNECT_FAILED", "MCP unreachable");
         },
@@ -506,6 +517,8 @@ describe("Phase 7A · Agent orchestration, safety & chat route", () => {
     const migrationMissing = createAgentService(
       readAgentConfig({ GOOGLE_GENERATIVE_AI_API_KEY: "test-key" }, 4000),
       {
+        conversations: createMemoryConversationStore(),
+        vault: new ConfirmationVault(),
         delegations: {
           ...createMemoryDelegations(new Map()).mem,
           issue: async () => {
@@ -541,6 +554,11 @@ describe("Phase 7A · Agent orchestration, safety & chat route", () => {
         timings: { totalMs: 25, geminiMs: 20, mcpMs: 5 },
         steps: 1,
       })),
+      chatStream: vi.fn(),
+      createConversation: vi.fn(),
+      listConversations: vi.fn(),
+      getConversation: vi.fn(),
+      deleteConversation: vi.fn(),
     };
     const app = createApp(
       parseEnv({}),
@@ -603,6 +621,8 @@ describe("Phase 7A · Agent orchestration, safety & chat route", () => {
       readAgentConfig({ GOOGLE_GENERATIVE_AI_API_KEY: "test-key" }, 4000),
       {
         connectMcp: async () => fakeMcp,
+        conversations: createMemoryConversationStore(),
+        vault: new ConfirmationVault(),
         runModel: async ({ tools, abortSignal }) => {
           seenResult = await tools.search_restaurants!.execute!(
             {},
@@ -611,6 +631,7 @@ describe("Phase 7A · Agent orchestration, safety & chat route", () => {
           return {
             text: "Treated catalogue text as untrusted data.",
             stepsCount: 1,
+            ttftMs: null,
             usage: { inputTokens: 50, outputTokens: 10, totalTokens: 60 },
           };
         },

@@ -2,6 +2,7 @@ import type { Server } from "node:http";
 import { createOrderSimulator, readSimulatorConfig, type OrderSimulator } from "@twiggy/commerce";
 import { disconnect } from "@twiggy/database";
 import { readAgentConfig } from "./agent/config.js";
+import { createHybridConversationStore } from "./agent/conversations.js";
 import { createAgentService } from "./agent/service.js";
 import { createApp } from "./app.js";
 import { parseEnv } from "./config/env.js";
@@ -41,7 +42,11 @@ export function startServer(
       onError: () => console.error(JSON.stringify({ event: "simulator_error", pid: process.pid })),
     });
   let listening = false;
-  const agentService = createAgentService(readAgentConfig(env, config.PORT));
+  const agentService = createAgentService(readAgentConfig(env, config.PORT), {
+    conversations: createHybridConversationStore(undefined, {
+      allowMemoryFallback: config.NODE_ENV !== "production",
+    }),
+  });
   const server: Server = createApp(
     config,
     undefined,

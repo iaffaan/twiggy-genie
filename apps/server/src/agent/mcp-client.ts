@@ -50,6 +50,9 @@ export type CreateMcpClientOptions = Readonly<{
   clientName?: string;
   clientVersion?: string;
   mode?: "auto" | "legacy";
+  // Optional immutable tool schema metadata previously verified for this exact endpoint.
+  // Connection authentication and revocation checks STILL run live on every request.
+  cachedTools?: readonly DiscoveredMcpTool[];
 }>;
 
 function combineSignals(
@@ -217,11 +220,16 @@ export async function connectTwiggyMcpClient(
       throw new McpClientError("CANCELLED", "MCP connection aborted.", 409);
     }
     await client.connect(transport, { timeout: timeoutMs, signal: connectSignal.signal });
-    const listing = await client.listTools(
-      {},
-      { cacheMode: "bypass", timeout: timeoutMs, signal: connectSignal.signal },
-    );
-    const tools = validateDiscoveredTools(listing.tools);
+    const tools = options.cachedTools
+      ? validateDiscoveredTools([...options.cachedTools])
+      : validateDiscoveredTools(
+          (
+            await client.listTools(
+              {},
+              { cacheMode: "bypass", timeout: timeoutMs, signal: connectSignal.signal },
+            )
+          ).tools,
+        );
     const allowedNames = new Set(tools.map((t) => t.name));
     return {
       get protocolVersion() {

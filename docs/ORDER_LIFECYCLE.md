@@ -150,3 +150,7 @@ place_order returns the immutable PLACED receipt projected to public fields. It 
 ## MCP tracking and cancellation · P6B2B-001
 
 `track_order` and `cancel_order` now share the exact `createOrderLifecycleService()` instance passed to Express order routes (`DEC-082`). No second simulator, internal HTTP loopback or direct Prisma query exists in MCP handlers. `track_order` omits `delivery.label`, `nextStatus`, `nextTransitionAt`, and unset nullable keys (`DEC-083`); `cancel_order` validates `reason` (1–300 chars, no ASCII `< 32` or `127`), advertises `idempotentHint: false` truthfully, returns `simulated: true` with explicit non-payment messaging, and reuses `operation: "cancel"` durable replay (`DEC-084`). See [MCP.md](MCP.md#order-tracking-and-cancellation-over-mcp--phase-6b-2b).
+
+## Conversational tracking & confirmed cancellation · Phase 7B (`P7B-001`)
+
+Gemini calls `track_order` to inspect order status and emits `order_tracking`. Cancellation requests record `pendingCancellation` (TTL `5 min`) and emit `cancellation_confirmation`; Gemini itself cannot invoke `cancel_order`. Only an explicit subsequent affirmative (`Yes, cancel.` / `Haan cancel kar do.`) inside the same conversation triggers `cancel_order` over MCP with deterministic `cnl-` idempotency key and emits `order_cancelled`. See [CONVERSATIONS_STREAMING.md](CONVERSATIONS_STREAMING.md).

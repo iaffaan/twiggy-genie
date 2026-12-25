@@ -18,10 +18,9 @@ export function locked<T>(
 ) {
   return database().$transaction(
     async (tx) => {
-      await tx.$queryRaw`SELECT set_config('twiggy.owner',${owner},true)`;
-      // Always acquire the existing profile lock before the existing cart lock.
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${owner},1))`;
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${owner},2))`;
+      // Combine owner context and ordered locks (profile=1 before cart=2) into one RTT.
+      // Use $executeRaw because pg_advisory_xact_lock returns PostgreSQL `void`.
+      await tx.$executeRaw`SELECT set_config('twiggy.owner',${owner},true), pg_advisory_xact_lock(hashtextextended(${owner},1)), pg_advisory_xact_lock(hashtextextended(${owner},2))`;
       return work(tx);
     },
     { timeout: 45000, maxWait: 15000, isolationLevel },

@@ -5,6 +5,7 @@ import { cartRoutes } from "./cart.js";
 import { commerceRoutes } from "./commerce.js";
 import { identityRoutes, type Services } from "./auth/routes.js";
 import { readAgentConfig } from "./agent/config.js";
+import { createHybridConversationStore } from "./agent/conversations.js";
 import { agentRoutes } from "./agent/routes.js";
 import { createAgentService, type AgentService } from "./agent/service.js";
 import { ping } from "@twiggy/database";
@@ -46,6 +47,9 @@ export function createApp(
     agent ??
     createAgentService(readAgentConfig(process.env, config.PORT), {
       delegations: services?.delegations,
+      conversations: createHybridConversationStore(undefined, {
+        allowMemoryFallback: config.NODE_ENV !== "production",
+      }),
     });
   const app = express();
   app.disable("x-powered-by");

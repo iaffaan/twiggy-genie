@@ -1881,3 +1881,203 @@ Append every meaningful technology, library choice or installation, algorithm, a
 - Affected files — `apps/server/src/agent/{guardrails,prompt,service}.ts`, `tests/agent.test.ts`
 - Verification method — `tests/agent.test.ts` (redaction, schema normalization, hostile prompt-injection payload) + live Hinglish regression.
 - Related decisions — DEC-074, DEC-081, DEC-083
+
+## DEC-095 · Hybrid owner-scoped conversation persistence and server-side ConfirmationVault
+
+- Decision ID — DEC-095
+- Date — 2026-12-25
+- Agent — Google Antigravity (Model: Gemini Helium, Reasoning effort: High)
+- Development phase — 7B
+- Status — Accepted (migration `20261225000200_agent_conversations` awaiting owner deploy authorization)
+- Problem — Phase 7B requires multi-turn conversation persistence for both registered and evaluation users while keeping raw preview `confirmationId` values out of PostgreSQL plaintext, model context, and browser responses, without deploying an unauthorized hosted migration.
+- Context — Hosted Supabase currently runs 8 applied migrations (`14` RLS tables).
+- Selected approach — Add `model AgentConversation` and `model AgentMessage` plus local additive migration `20261225000200_agent_conversations/migration.sql` (strict owner RLS, `twiggy_runtime` least-privilege grants). Implement `createHybridConversationStore()` falling back strictly on `P2021`/`42P01` to an owner-isolated, bounded process-local store (`persistence: "memory_fallback"`). Store only `confirmationDigest` (SHA-256) in conversation context and keep raw `confirmationId` inside an expiring server-side `ConfirmationVault`.
+- Alternatives considered — Deploying the migration without explicit owner approval, persisting raw `confirmationId` in JSONB, or blocking all Phase 7B work until migration approval.
+- Why this approach was selected — Respects the migration-authorization boundary, enables complete live testing of multi-turn & streaming flows immediately, exposes persistence mode honestly, and never persists plaintext capabilities.
+- Why other approaches were rejected — Unapproved deploy violates instructions; plaintext `confirmationId` widens DB blast radius.
+- Advantages — Zero secrets in DB, clean switch to durable Postgres upon authorized deploy, strict cross-user & cross-conversation isolation.
+- Disadvantages — Process-local fallback and `ConfirmationVault` do not survive server restarts until durable Postgres migration / encrypted storage is deployed.
+- Trade-offs and security implications — `client.ts` RLS count remains `=12` until `20261225000200_agent_conversations` is authorized and applied.
+- Affected files — `packages/database/prisma/schema.prisma`, `packages/database/prisma/migrations/20261225000200_agent_conversations/migration.sql`, `packages/shared/src/agent.ts`, `apps/server/src/agent/conversations.ts`
+- Verification method — `tests/agent-phase7bc.test.ts` (cross-user, multi-conversation, vault stripping) + live `scripts/verify-agent-phase7bc.mjs`.
+- Related decisions — DEC-078, DEC-090, DEC-092
+
+## DEC-096 · Deterministic English/Hindi/Hinglish confirmation state machine with mutex and stable keys
+
+- Decision ID — DEC-096
+- Date — 2026-12-25
+- Agent — Google Antigravity (Model: Gemini Helium, Reasoning effort: High)
+- Development phase — 7B
+- Status — Accepted
+- Problem — Allow real `place_order` and `cancel_order` execution through MCP **only** after explicit subsequent user confirmation without granting Gemini self-authorization or allowing double-clicks/races/injections.
+- Context — Prompt instructions alone cannot prevent autonomous or injected consequential calls; `"order kar do"` requests a preview rather than confirming one.
+- Selected approach — Keep `place_order` and `cancel_order` deterministically blocked in `checkToolAuthorization()` when invoked by Gemini. Implement `classifyCheckoutConfirmation()`, `classifyCancellationConfirmation()`, `withConversationLock(userId:convId)`, and deterministic `chk-`/`cnl-` SHA-256 idempotency keys in `apps/server/src/agent/authorization.ts`. Require exact 1 valid unexpired pending target + unambiguous affirmative (rejecting negative, conditional, question, dual-pending, and injection phrases; explicitly excluding `"order kar do"` from confirmation). Guard stale/duplicate affirmatives when no preview exists.
+- Alternatives considered — Letting Gemini decide when the user confirmed, trusting model booleans, or accepting chat text as high-value approval proof.
+- Why this approach was selected — Guarantees backend authority, eliminates concurrent duplicate placement races, preserves `/approve` high-value enforcement (`> INR 2,000`), and catches `"order kar do"` vs confirmation cleanly.
+- Why other approaches were rejected — Model-decided confirmation fails under injection and ambiguity; chat text cannot prove independent authentication.
+- Advantages — Zero unauthorized mutations, zero LLM cost on negative/cancel-preview/duplicate turns, exact idempotent retries.
+- Disadvantages — Users with unusual affirmative phrasing must restate clearly (safer fail-closed default).
+- Trade-offs and security implications — Evaluation bearer-only sessions stay fail-closed above INR `2,000`.
+- Affected files — `apps/server/src/agent/{authorization,service}.ts`, `tests/agent-phase7bc.test.ts`
+- Verification method — `tests/agent-phase7bc.test.ts` (affirmative/negative/conditional/injection matrix, `"order kar do"` regression, concurrent confirmations, dual-pending, high-value `2001` boundary, cancel confirmation).
+- Related decisions — DEC-053, DEC-084, DEC-086, DEC-093
+
+## DEC-097 · Typed SSE streaming endpoint preserving non-streaming compatibility
+
+- Decision ID — DEC-097
+- Date — 2026-12-25
+- Agent — Google Antigravity (Model: Gemini Helium, Reasoning effort: High)
+- Development phase — 7C
+- Status — Accepted
+- Problem — Deliver real-time assistant text deltas, genuine tool activity traces, and typed workflow events (`checkout_preview`, `confirmation_required`, `high_value_approval_required`, `order_placed`, `order_cancelled`) for the upcoming Phase 8 Next.js UI without exposing hidden reasoning or breaking `POST /api/agent/chat`.
+- Context — `ai@7.1.20` `streamText()` emits `fullStream` parts including `text-delta` (`part.text`) alongside reasoning/thought-signature parts.
+- Selected approach — Add `POST /api/agent/chat/stream` emitting validated `agentStreamEventSchema` SSE frames (`data: <JSON>\n\n`, `Cache-Control: no-cache, no-store, no-transform`, `X-Accel-Buffering: no`). Consume only `part.type === "text-delta"` (explicitly dropping reasoning/thought signatures), emit genuine tool events from the execution wrapper, measure `ttftMs`, handle disconnects via `AbortController`, never auto-replay mutations, and keep `POST /api/agent/chat` 100% backwards-compatible.
+- Alternatives considered — WebSockets (heavier, unneeded for unidirectional turn streaming), custom binary protocol, or replacing `POST /api/agent/chat`.
+- Why this approach was selected — Standard SSE works natively with Next.js `fetch` + `ReadableStream` and zero extra dependencies while keeping Phase 7A clients working.
+- Why other approaches were rejected — WebSockets complicate auth/proxy handling; dropping `/chat` breaks existing integrations.
+- Advantages — Strict Zod discriminated union shared with `apps/web`, genuine tool timing, zero reasoning/secret leakage.
+- Disadvantages — Clients must handle SSE frame parsing via `fetch` (needed for POST + auth cookies anyway).
+- Trade-offs and security implications — No automatic mutation replay on stream disconnect.
+- Affected files — `packages/shared/src/agent.ts`, `apps/server/src/agent/{service,routes,guardrails}.ts`, `tests/agent-phase7bc.test.ts`
+- Verification method — `tests/agent-phase7bc.test.ts` SSE ordering & Zod validation + live `scripts/verify-agent-phase7bc.mjs` Scenario A.
+- Related decisions — DEC-091, DEC-094
+
+## DEC-098 · Safe K30 context and token optimizations without caching auth
+
+- Decision ID — DEC-098
+- Date — 2026-12-25
+- Agent — Google Antigravity (Model: Gemini Helium, Reasoning effort: High)
+- Development phase — 7B / 7C
+- Status — Accepted
+- Problem — Phase 7A registered baseline used `8,432` tokens (`totalMs: 11,511`, `mcpMs: 6,961`), partly from duplicated `summary_text` + JSON `data` in tool responses and verbose system instructions.
+- Context — Auth/revocation checks must NEVER be cached across users or stale requests.
+- Selected approach — Omit duplicated `summary_text` when structured `data` is returned to Gemini, tighten `GENIE_SYSTEM_INSTRUCTIONS` while keeping every safety rule, bound injected history to `12` recent messages + compact structured recommendation/cart/order notes, and track `ttftMs`, `geminiMs`, `mcpMs`, and per-tool `durationMs`. Keep MCP clients strictly per-user/per-turn and auth uncached.
+- Alternatives considered — Caching MCP clients across users or caching auth lookups (rejected — risks cross-user leakage or stale revocation).
+- Why this approach was selected — Reduces prompt token overhead cleanly with zero security trade-off.
+- Why other approaches were rejected — Cross-user/auth caching violates strict isolation and immediate revocation.
+- Advantages — Smaller per-turn token growth across multi-turn conversations; honest `K30` telemetry.
+- Disadvantages — Frankfurt session-pooler RTTs still dominate `mcpMs`.
+- Trade-offs and security implications — Zero auth weakening; correctness prioritized over latency.
+- Affected files — `apps/server/src/agent/{prompt,service,authorization}.ts`
+- Verification method — Compare `K30` before/after token counts and timings from live `scripts/verify-agent-phase7bc.mjs`.
+- Related decisions — DEC-071, DEC-076, DEC-091
+
+## DEC-099 · Harden and deploy `20261225000200_agent_conversations` with production fail-closed storage
+
+- Decision ID — DEC-099
+- Date — 2026-12-25
+- Agent — Google Antigravity (Model: Gemini Helium, Reasoning effort: High)
+- Development phase — 7B
+- Status — Accepted (deployed 2026-12-25 with owner authorization)
+- Problem — Enable durable PostgreSQL conversation persistence across restarts while ensuring production never silently falls back to process-local memory and DB constraints block leaked secrets.
+- Context — Owner authorized deploying `20261225000200_agent_conversations` after full SQL review (`8/8` applied, exact `1` pending).
+- Selected approach — Harden SQL before deploy (explicit `SELECT`/`INSERT`/`UPDATE`/`DELETE` policies checking `users.active = true` on insert, `"userId"` FK on `agent_messages`, JSONB type/size CHECKs, regex CHECKs rejecting plaintext `"confirmationId":`, `tg_eval_`/`tg_del_`, and `AIza...`), deploy (`9/9` matching LF checksums, SHA-256 `f0b19bfa6a1e959d6158bba966057b7e0ffb2be6bd8092183969b250322ec6e7`), raise `client.ts` RLS check `12 → 14`, expand `scripts/verify-runtime.mjs`, and pass `allowMemoryFallback: config.NODE_ENV !== "production"` explicitly so production throws `503 CONVERSATION_STORAGE_UNAVAILABLE`.
+- Alternatives considered — Keeping silent `memory_fallback` in production or leaving JSONB unconstrained.
+- Why this approach was selected — Fails closed in production, enforces defense-in-depth at the DB layer, and keeps dev ergonomics honest.
+- Why other approaches were rejected — Silent memory fallback loses state and masks outages in production.
+- Advantages — Verified restart durability (`PASS_RESTART_PERSISTENCE`), zero secret persistence at SQL layer.
+- Disadvantages — Process-local `ConfirmationVault` still resets on restart (safely requiring a fresh preview).
+- Trade-offs and security implications — `withConversationLock` stays an optimization layer; distributed safety is enforced by PostgreSQL `order_previews`/`orders`/`idempotency_records`.
+- Affected files — `packages/database/prisma/migrations/20261225000200_agent_conversations/migration.sql`, `packages/database/src/client.ts`, `scripts/verify-runtime.mjs`, `apps/server/src/agent/conversations.ts`, `apps/server/src/{app,runtime}.ts`
+- Verification method — `db:migrate:status`, `db:verify`, `test:runtime`, `PASS_RESTART_PERSISTENCE` (`46178`), live `46177` `persistence: "postgres"`.
+- Related decisions — DEC-095
+
+## DEC-100 · Structured recommendation reconciliation and deterministic ordinal resolution
+
+- Decision ID — DEC-100
+- Date — 2026-12-25
+- Agent — Google Antigravity (Model: Gemini Helium, Reasoning effort: High)
+- Development phase — 7B / 7C
+- Status — Accepted
+- Problem — In Phase 7B live Scenario A, Gemini could reorder or omit dish IDs from prose (`hasD2114: false`), creating a risk that ordinal references (`"pehla wala"`, `"dusra wala"`, `"last option"`) mismatch what the customer saw.
+- Context — Relying solely on raw MCP ordering fails when the LLM filters or reorders its numbered reply.
+- Selected approach — Add structured `recommendations` array to `AgentChatResponse`, `AgentConversationDetail`, and a new `recommendations` SSE event. Implement `reconcileRecommendationsWithReply()` (aligning stored ranks `1..N` to the exact appearance order of cited `D####` IDs in Gemini's reply, falling back to canonical MCP order only when no IDs are cited) and `resolveOrdinalReference()` (mapping English/Hindi/Hinglish ordinals and flagging empty/out-of-range ordinals as `ambiguous` for clarification).
+- Alternatives considered — Blindly trusting raw MCP ordering or trusting Gemini's memory alone.
+- Why this approach was selected — Keeps UI, server state, and ordinal resolution locked to one authoritative ordered list.
+- Why other approaches were rejected — Raw MCP order mismatches reordered prose; model memory hallucinates IDs.
+- Advantages — Verified live Scenario A (`recommendationIds: ["1:D2114","2:D2421","3:D1815","4:D0618"]`, `hasD2114InReply: true`) + unit regressions for reorder/omission/out-of-range.
+- Disadvantages — None.
+- Trade-offs and security implications — Display labels remain untrusted; IDs stay authoritative.
+- Affected files — `packages/shared/src/agent.ts`, `apps/server/src/agent/{authorization,prompt,service}.ts`, `tests/agent-phase7bc.test.ts`
+- Verification method — `tests/agent-phase7bc.test.ts` + live `scripts/verify-agent-phase7bc.mjs` (`46177`).
+- Related decisions — DEC-095, DEC-096, DEC-097
+
+## DEC-101 · Eliminate wasted add_to_cart validation retry and add granular phase timing telemetry
+
+- Decision ID — DEC-101
+- Date — 2026-12-25
+- Agent — Google Antigravity (Model: Gemini Helium, Reasoning effort: High)
+- Development phase — 7C
+- Status — Accepted
+- Problem — Live Scenario C (`"Make it two."`) used `12,850` tokens (`2` tool calls) because Gemini sent a disallowed field with `action: "set"`, and aggregate timings hid conversation persistence vs MCP discovery overhead.
+- Context — `editInput.refine` disallows `diet`/`excludeAllergens`/`maxTotal` on `set`/`remove`/`clear`.
+- Selected approach — Add concise one-line `add_to_cart` schema guidance to `GENIE_SYSTEM_INSTRUCTIONS` and emit granular `convLoadMs`, `convSaveMs`, `delegationMs`, `mcpConnectMs`, `mcpToolMs`, `geminiMs`, `mcpMs`, `ttftMs`, and `totalMs` inside `agentTimingsSchema`.
+- Alternatives considered — Relaxing strict `editInput` validation (rejected — weakens safety contract).
+- Why this approach was selected — Eliminated the wasted retry cleanly without loosening validation or caching auth.
+- Why other approaches were rejected — Relaxing schemas permits ambiguous edits.
+- Advantages — Scenario C dropped **`12,850 → 8,675` tokens (`-32.5%`)**, `2 → 1` tool calls, `geminiMs: 4470 → 2077` (`-53.5%`), and surfaced `convSaveMs` (`~5.1–6.5s`, 3 sequential DB transactions) as the top future optimization target.
+- Disadvantages — None.
+- Trade-offs and security implications — Zero auth, RLS, or schema weakening.
+- Affected files — `packages/shared/src/agent.ts`, `apps/server/src/agent/{prompt,service}.ts`
+- Verification method — Live `scripts/verify-agent-phase7bc.mjs` (`46177`).
+- Related decisions — DEC-098
+
+## DEC-102 · Atomic conversation saveTurn, combined RLS lock RTTs, immutable MCP schema reuse, and deterministic quantity fast-path
+
+- Decision ID — DEC-102
+- Date — 2026-12-25
+- Agent — Google Antigravity (Model: Gemini Helium, Reasoning effort: High)
+- Development phase — 7C
+- Status — Accepted
+- Problem — Owner-performed registered-user browser Test 4 (`"Make it two."`) hit HTTP `504 AGENT_TIMEOUT` (`60,000 ms`, cart stayed `v3`, INR `272`, qty `1`, explicit budget `300`). Stage profiling against hosted `eu-central-1` PostgreSQL (`179 ms` RTT, `1,436 ms` cold connect) revealed sequential redundant round trips (`convSaveMs: 4.8–5.2s` across 3 transactions, double `conversations.get()` on uncontended locks, `3` lock statements in `locked()`, `2` `set_config` calls in `delegation.issue()`, repeated `tools/list` in `mcpConnectMs: 2.7–2.9s`) plus no deterministic stop on repeated failed calls or terminal business rejections (`EXPLICIT_BUDGET_EXCEEDED`).
+- Context — Preserves live authentication, delegation revocation, RLS, lock order (`1` before `2`), and genuine MCP execution on every request.
+- Selected approach — Add single-transaction `saveTurn()` in `conversations.ts`; use `$executeRaw` (required because `pg_advisory_xact_lock` returns `void`) to combine `set_config` + locks in `transaction.ts` and `saveTurn()`; combine `set_config` calls in `delegation.ts`; skip redundant `conversations.get()` when the conversation lock is uncontended; reuse verified immutable 8-tool schemas per `mcpUrl` in `service.ts` (invalidated on `UNKNOWN_TOOL`/`MCP_INVALID_SCHEMA`, auth still runs live on every `connect`); add `parseSimpleQuantityFollowUp()` executing genuine MCP `view_cart` → `add_to_cart(action:"set")` for unambiguous single-item follow-ups (falling back to Gemini otherwise); inject per-call `agt-` idempotency keys on `add_to_cart`; block duplicate failed `(tool, args)` calls; stop immediately on `TERMINAL_BUSINESS_ERROR_CODES`; and run bounded (5s) read-only `view_cart` reconciliation via a fresh `AbortSignal` on uncertain mutation timeout while always revoking registered delegations.
+- Alternatives considered — Increasing `AGENT_TIMEOUT_MS` (rejected — hides latency instead of fixing it); caching delegation or profile auth results (rejected — weakens revocation/isolation).
+- Why this approach was selected — Cuts turn latency by `27–43%` (and `"Make it two."` from `19.5s`/`60s` timeout to `11.7s` with `0` Gemini tokens) without compromising security, RLS, or MCP boundaries.
+- Why other approaches were rejected — Timeout inflation masks defects; auth caching breaks immediate revocation.
+- Advantages — `convSaveMs`: `4.8–5.2s → 1.2–1.7s` (`-72%`); `mcpConnectMs`: `2.8–2.9s → 1.1–1.4s` (`-55%`); `T1`: `21.2s → 12.1s` (`-42.9%`); `T2`: `19.3s → 14.1s` (`-27.0%`); `T3`: `19.5s / 60s timeout → 11.7s` non-stream (`14.3s` stream), `0` tokens; `T4`: `18.4s → 11.5s` (`-37.3%`).
+- Disadvantages — Single transient `AGENT_TIMEOUT` observed once on `46182` Turn 1 prior to stdout diagnostics (consistent with Gemini API or pooler stall); tracked under `K30`.
+- Trade-offs and security implications — Zero weakened auth, revocation, RLS, or transaction safeguards; zero silent mutation retries.
+- Affected files — `packages/commerce/src/checkout/transaction.ts`, `apps/server/src/auth/delegation.ts`, `apps/server/src/agent/{authorization,conversations,guardrails,mcp-client,service}.ts`, `tests/agent-phase7bc.test.ts`
+- Verification method — `npm.cmd run verify`, `db:migrate:status`, `db:verify`, `test:runtime`, and live 4-turn non-stream/stream run on `46184`.
+- Related decisions — DEC-098, DEC-101
+
+## DEC-103 · Forbid unsupported allergen-free guarantees and enforce cross-contact disclaimers
+
+- Decision ID — DEC-103
+- Date — 2026-12-25
+- Agent — Google Antigravity (Model: Gemini Helium, Reasoning effort: High)
+- Development phase — 7C
+- Status — Accepted
+- Problem — Owner-observed Gemini output described `D2114` as `"No declared allergens (dairy/peanut free)."` and live repro emitted `"Koi allergens list nahi kiye gaye hain."` without a cross-contact caveat — unsupported food safety guarantees.
+- Context — Empty allergen arrays in the supplied catalogue mean only that none are listed, never guaranteed allergen-free or safe for allergies.
+- Selected approach — Add strict rule `1b` to `GENIE_SYSTEM_INSTRUCTIONS` forbidding `*-free` / `allergen-free` / `allergy-safe` claims and requiring cross-contact wording, plus deterministic `sanitizeAllergenSafetyClaims()` in `guardrails.ts` invoked in `finishTurn()` (emitting a safety clarification `text_delta` if streamed text omits the caveat).
+- Alternatives considered — Prompt-only guidance (rejected — models occasionally slip into `"dairy-free"` phrasing).
+- Why this approach was selected — Defense-in-depth at both prompt and deterministic post-response layer for English and Hinglish.
+- Why other approaches were rejected — Prompt-only lacks deterministic safety guarantees.
+- Advantages — All live `46183`/`46184` replies explicitly stated cross-contact cannot be ruled out; unit tests cover English & Hinglish rewrites.
+- Disadvantages — Regex sanitization cannot catch arbitrary novel paraphrases; prompt rule remains primary.
+- Trade-offs and security implications — Improves customer food-safety transparency with zero latency overhead.
+- Affected files — `apps/server/src/agent/{prompt,guardrails,service}.ts`, `tests/agent-phase7bc.test.ts`
+- Verification method — Unit tests in `tests/agent-phase7bc.test.ts` + live `46183`/`46184` replies.
+- Related decisions — DEC-094
+
+## DEC-104 · Format customer-facing preview expiry in Asia/Kolkata IST while preserving UTC API/DB contracts
+
+- Decision ID — DEC-104
+- Date — 2026-12-25
+- Agent — Google Antigravity (Model: Gemini Helium, Reasoning effort: High)
+- Development phase — 7C
+- Status — Accepted
+- Problem — Owner Test 7 checkout preview reply exposed raw UTC ISO timestamps (`2026-...Z`) instead of readable customer-local `Asia/Kolkata` (`IST`) time.
+- Context — Shared `formatCustomerTime()` already exists in `packages/shared/src/time.ts` (introduced in `DEC-088` for `/approve`) and includes a single `IST` suffix. DB storage, `AgentChatResponse.pendingCheckout.expiresAt`, and SSE event contracts must remain UTC ISO strings.
+- Selected approach — Format `pendingCheckout.expiresAt` via `formatCustomerTime()` inside `buildCompactContextNote()`, replace `expiresAt` with `expiresAtDisplay` only in model-facing `preview_order` tool output, instruct Gemini in rule `6` to use `expiresAtDisplay` without duplicate `IST`, and apply `formatUtcTimestampsForCustomer()` in `finishTurn()` (also collapsing accidental `IST IST`).
+- Alternatives considered — Mutating `pendingCheckout.expiresAt` in API/DB responses (rejected — breaks UTC machine-readable contracts).
+- Why this approach was selected — Keeps storage and API contracts UTC while guaranteeing readable `Asia/Kolkata` (`IST`) times with no duplicate suffix in customer-facing text.
+- Why other approaches were rejected — Localized strings in API/DB fields risk timezone ambiguity and break `z.iso.datetime()`.
+- Advantages — Reuses existing shared utility, preserves UTC contracts, zero duplicate `IST` suffixes.
+- Disadvantages — None.
+- Trade-offs and security implications — None.
+- Affected files — `apps/server/src/agent/{authorization,guardrails,prompt,service}.ts`, `tests/agent-phase7bc.test.ts`
+- Verification method — Regression test in `tests/agent-phase7bc.test.ts` verifying `expiresAtDisplay`, context note, reply conversion, duplicate-`IST` collapse, and preserved UTC `pendingCheckout.expiresAt`.
+- Related decisions — DEC-088

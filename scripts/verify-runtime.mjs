@@ -50,7 +50,11 @@ async function verifyRuntime() {
  AND NOT has_column_privilege('twiggy.mcp_delegations','scope','UPDATE')
  AND NOT has_column_privilege('twiggy.mcp_delegations','createdAt','UPDATE')
  AND NOT has_column_privilege('twiggy.mcp_delegations','expiresAt','UPDATE')
- AND (SELECT count(*) FROM pg_class WHERE relnamespace='twiggy'::regnamespace AND relname IN ('users','addresses','user_profiles','evaluation_tokens','carts','cart_items','mcp_delegations') AND relrowsecurity AND NOT has_table_privilege('anon',oid,'SELECT,INSERT,UPDATE,DELETE') AND NOT has_table_privilege('authenticated',oid,'SELECT,INSERT,UPDATE,DELETE'))=7 AS safe, pg_backend_pid() AS pid
+ AND NOT has_column_privilege('twiggy.agent_conversations','id','UPDATE')
+ AND NOT has_column_privilege('twiggy.agent_conversations','userId','UPDATE')
+ AND NOT has_column_privilege('twiggy.agent_conversations','createdAt','UPDATE')
+ AND NOT has_table_privilege('twiggy.agent_messages','UPDATE,DELETE,TRUNCATE')
+ AND (SELECT count(*) FROM pg_class WHERE relnamespace='twiggy'::regnamespace AND relname IN ('users','addresses','user_profiles','evaluation_tokens','carts','cart_items','mcp_delegations','agent_conversations','agent_messages') AND relrowsecurity AND NOT has_table_privilege('anon',oid,'SELECT,INSERT,UPDATE,DELETE') AND NOT has_table_privilege('authenticated',oid,'SELECT,INSERT,UPDATE,DELETE'))=9 AS safe, pg_backend_pid() AS pid
  FROM pg_roles r WHERE rolname=current_user`);
     check(role?.safe);
     const context = (owner, sub, digest) =>
@@ -289,6 +293,67 @@ async function verifyRuntime() {
         ).rowCount === 0,
       );
       await delCtx("", "", "", "");
+
+      // Phase 7B: verify agent_conversations & agent_messages RLS, secret CHECKs, cross-user isolation & cascade delete
+      const convA = randomUUID();
+      const msgA = randomUUID();
+      await delCtx(a, subject, "", "");
+      await client.query(
+        `INSERT INTO twiggy.agent_conversations(id,"userId",title,context,"updatedAt") VALUES ($1,$2,'Test Conv','{"lastRecommendations":[]}'::jsonb,now())`,
+        [convA, a],
+      );
+      await client.query(
+        `INSERT INTO twiggy.agent_messages(id,"conversationId","userId",role,content,sequence) VALUES ($1,$2,$3,'user','Hello',1)`,
+        [msgA, convA, a],
+      );
+      // Plaintext confirmationId / live token patterns rejected by DB CHECK constraints
+      await rejectSavepoint(
+        "conv_conf_leak",
+        `UPDATE twiggy.agent_conversations SET context='{"confirmationId":"secret"}'::jsonb WHERE id=$1`,
+        [convA],
+      );
+      await rejectSavepoint(
+        "conv_token_leak",
+        `UPDATE twiggy.agent_conversations SET context='{"note":"tg_del_abc"}'::jsonb WHERE id=$1`,
+        [convA],
+      );
+      // Cross-user isolation: b cannot read/update/delete/insert into a's conversation
+      await delCtx(b, "", hash, "");
+      check(
+        (await client.query("SELECT FROM twiggy.agent_conversations WHERE id=$1", [convA]))
+          .rowCount === 0,
+      );
+      check(
+        (await client.query("SELECT FROM twiggy.agent_messages WHERE id=$1", [msgA])).rowCount ===
+          0,
+      );
+      check(
+        (
+          await client.query(`UPDATE twiggy.agent_conversations SET title='Hijack' WHERE id=$1`, [
+            convA,
+          ])
+        ).rowCount === 0,
+      );
+      check(
+        (await client.query("DELETE FROM twiggy.agent_conversations WHERE id=$1", [convA]))
+          .rowCount === 0,
+      );
+      await rejectSavepoint(
+        "msg_cross_user",
+        `INSERT INTO twiggy.agent_messages(id,"conversationId","userId",role,content,sequence) VALUES ($1,$2,$3,'user','Evil',2)`,
+        [randomUUID(), convA, b],
+      );
+      // Owner deletes conversation -> cascades to agent_messages cleanly
+      await delCtx(a, subject, "", "");
+      check(
+        (await client.query("DELETE FROM twiggy.agent_conversations WHERE id=$1", [convA]))
+          .rowCount === 1,
+      );
+      check(
+        (await client.query("SELECT FROM twiggy.agent_messages WHERE id=$1", [msgA])).rowCount ===
+          0,
+      );
+      await delCtx("", "", "", "");
     } finally {
       await client.query("ROLLBACK");
     }
@@ -303,7 +368,7 @@ async function verifyRuntime() {
  COALESCE(current_setting('twiggy.owner',true),'')='' AND COALESCE(current_setting('twiggy.subject',true),'')=''
  AND COALESCE(current_setting('twiggy.digest',true),'')='' AND COALESCE(current_setting('twiggy.delegation_digest',true),'')='' AND NOT EXISTS(SELECT FROM twiggy.users)
  AND NOT EXISTS(SELECT FROM twiggy.user_profiles) AND NOT EXISTS(SELECT FROM twiggy.evaluation_tokens)
- AND NOT EXISTS(SELECT FROM twiggy.addresses) AND NOT EXISTS(SELECT FROM twiggy.carts) AND NOT EXISTS(SELECT FROM twiggy.cart_items) AND NOT EXISTS(SELECT id FROM twiggy.restaurants) AND NOT EXISTS(SELECT id FROM twiggy.dishes) AND NOT EXISTS(SELECT FROM twiggy.orders) AND NOT EXISTS(SELECT FROM twiggy.order_previews) AND NOT EXISTS(SELECT FROM twiggy.order_items) AND NOT EXISTS(SELECT FROM twiggy.order_events) AND NOT EXISTS(SELECT FROM twiggy.idempotency_records) AND NOT EXISTS(SELECT FROM twiggy.mcp_delegations) AS safe`);
+ AND NOT EXISTS(SELECT FROM twiggy.addresses) AND NOT EXISTS(SELECT FROM twiggy.carts) AND NOT EXISTS(SELECT FROM twiggy.cart_items) AND NOT EXISTS(SELECT id FROM twiggy.restaurants) AND NOT EXISTS(SELECT id FROM twiggy.dishes) AND NOT EXISTS(SELECT FROM twiggy.orders) AND NOT EXISTS(SELECT FROM twiggy.order_previews) AND NOT EXISTS(SELECT FROM twiggy.order_items) AND NOT EXISTS(SELECT FROM twiggy.order_events) AND NOT EXISTS(SELECT FROM twiggy.idempotency_records) AND NOT EXISTS(SELECT FROM twiggy.mcp_delegations) AND NOT EXISTS(SELECT FROM twiggy.agent_conversations) AND NOT EXISTS(SELECT FROM twiggy.agent_messages) AS safe`);
     check(clean.safe && clean.pid === role.pid);
     console.log(
       "PASS: restricted login, RLS, two identity kinds, owned writes, checkout immutability, duplicate prevention and clean pooled reuse.",

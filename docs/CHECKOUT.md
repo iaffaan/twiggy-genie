@@ -116,3 +116,7 @@ Registered cookie sessions can now review and deliberately approve or reject pen
 Existing `POST /api/orders/confirm` + `POST /api/orders/approve` remain unchanged. Evaluation bearer-only MCP clients remain strictly fail-closed above INR `2,000` with zero bypass (`DEC-086`, `DEC-087`, `K23`).
 
 At `P6B2C-002` (2026-12-25), the owner genuinely verified `/approve` end-to-end with a registered Supabase account (reject preserving cart, fresh password reauth & approval, `POST /api/orders` `200 PLACED`, auto-clear, replay rejected, empty `/approve` on refresh). Duplicate `IST` display was fixed (`DEC-088`), and `50 km` city delivery serviceability (`DELIVERY_LOCATION_UNSERVICEABLE`) now gates profile updates, discovery, cart mutations, and checkout (`DEC-089`).
+
+## Multi-turn confirmation state machine & `/approve` handoff · Phase 7B (`P7B-001`)
+
+Conversational checkout enforces preview (`order kar do` → `preview_order` over MCP) → raw `confirmationId` stored exclusively in server-memory `ConfirmationVault` (SHA-256 `confirmationDigest` only in conversation context) → explicit subsequent affirmative (`Yes, confirm.` / `Haan confirm kar do.`) → per-conversation mutex + deterministic `chk-` idempotency key → `place_order` over MCP. Above `INR 2,000`, `high_value_approval_required` directs registered users to `/approve` (never accepting passwords or approval claims in chat) and stays fail-closed for evaluation bearer-only users. See [CONVERSATIONS_STREAMING.md](CONVERSATIONS_STREAMING.md).

@@ -65,20 +65,21 @@ enum Preference {
 }
 
 model User {
-  id         String @id @db.Uuid
-  supabaseId String? @unique @db.Uuid
-  kind       IdentityKind
-  active     Boolean @default(true)
-  expiresAt  DateTime? @db.Timestamptz(3)
-  createdAt  DateTime @default(now()) @db.Timestamptz(3)
-  updatedAt  DateTime @updatedAt @db.Timestamptz(3)
-  profile    UserProfile?
-  address    Address?
-  token      EvaluationToken?
-  cart       Cart?
-  previews    OrderPreview[]
-  replays     IdempotencyRecord[]
-  delegations McpDelegation[]
+  id            String @id @db.Uuid
+  supabaseId    String? @unique @db.Uuid
+  kind          IdentityKind
+  active        Boolean @default(true)
+  expiresAt     DateTime? @db.Timestamptz(3)
+  createdAt     DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime @updatedAt @db.Timestamptz(3)
+  profile       UserProfile?
+  address       Address?
+  token         EvaluationToken?
+  cart          Cart?
+  previews      OrderPreview[]
+  replays       IdempotencyRecord[]
+  delegations   McpDelegation[]
+  conversations AgentConversation[]
 
   @@index([expiresAt])
   @@map("users")
@@ -292,4 +293,34 @@ model McpDelegation {
   @@index([userId, revokedAt, expiresAt])
   @@index([expiresAt])
   @@map("mcp_delegations")
+}
+
+model AgentConversation {
+  id        String         @id @db.Uuid
+  userId    String         @db.Uuid
+  user      User           @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  title     String?
+  context   Json           @default("{}")
+  createdAt DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime       @updatedAt @db.Timestamptz(3)
+  messages  AgentMessage[]
+
+  @@index([userId, updatedAt(sort: Desc)])
+  @@map("agent_conversations")
+}
+
+model AgentMessage {
+  id             String            @id @db.Uuid
+  conversationId String            @db.Uuid
+  conversation   AgentConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  userId         String            @db.Uuid
+  role           String
+  content        String
+  metadata       Json?
+  sequence       Int
+  createdAt      DateTime          @default(now()) @db.Timestamptz(3)
+
+  @@unique([conversationId, sequence])
+  @@index([userId, conversationId])
+  @@map("agent_messages")
 }

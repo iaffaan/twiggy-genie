@@ -131,8 +131,7 @@ export const delegationStore: DelegationStore = {
     const now = new Date();
     const expiresAt = new Date(now.getTime() + ttlSeconds * 1000);
     await database().$transaction(async (tx) => {
-      await setOwner(tx, user.id);
-      await setDelegationDigest(tx, hash);
+      await tx.$queryRaw`SELECT set_config('twiggy.owner',${user.id},true), set_config('twiggy.delegation_digest',${hash},true)`;
       const owner = await tx.user.findUnique({ where: { id: user.id } });
       if (!owner || owner.kind !== "registered" || !eligible(owner)) {
         throw new DelegationError(401, "UNAUTHORIZED", "Registered identity is unavailable.");

@@ -898,3 +898,18 @@ flowchart TD
 - Hardened `packages/database/prisma/migrations/20261225000100_mcp_delegations/migration.sql` and deployed to hosted Supabase with owner authorization (`8/8` matching LF checksums).
 - Expanded `packages/database/src/client.ts` (`=12` RLS tables) and `scripts/verify-runtime.mjs` (full `mcp_delegations` isolation, CHECK, grant, revocation, and pooled reset assertions).
 - Enabled unconditional best-effort `revokeAllForUser()` on registered logout in `apps/server/src/auth/routes.ts`.
+
+## Phases 7B / 7C · Multi-turn conversations, confirmation state machine & SSE streaming
+
+### P7B-001 / P7C-001 → P7B-003 / P7C-003 session · Google Antigravity (Gemini Helium, High) · 2026-12-25
+
+- Files created — `packages/database/prisma/migrations/20261225000200_agent_conversations/migration.sql`, `apps/server/src/agent/{conversations,authorization}.ts`, `scripts/verify-agent-phase7bc.mjs`, `tests/agent-phase7bc.test.ts`, `docs/CONVERSATIONS_STREAMING.md`.
+- Files modified — `packages/shared/src/agent.ts`, `packages/database/prisma/schema.prisma`, `apps/server/src/agent/{service,routes,guardrails,prompt}.ts`, `tests/agent.test.ts`, `scripts/check-docs.mjs`, and docs listed in [CHANGELOG.md](CHANGELOG.md).
+- Decisions — `DEC-095`–`DEC-098`.
+
+| File and function | Purpose and inputs | Returns | Storage and side effects | Errors |
+| --- | --- | --- | --- | --- |
+| `apps/server/src/agent/conversations.ts` `createHybridConversationStore`, `ConfirmationVault` | Owner `Identity`, `conversationId`, message/context | `StoredConversation`, `AgentConversationSummary[]`, raw `confirmationId` (vault only) | Postgres RLS when deployed; owner-isolated `memory_fallback` on `P2021`; vault in memory with expiry | `CONVERSATION_NOT_FOUND` |
+| `apps/server/src/agent/authorization.ts` `classifyCheckoutConfirmation`, `classifyCancellationConfirmation`, `withConversationLock`, `checkoutIdempotencyKey`, `cancelIdempotencyKey`, `extractRecommendationsFromToolResult`, `buildCompactContextNote` | Raw user message, conversation mutex key, MCP results, context | Intent (`affirmative`/`negative`/`none`), deterministic `chk-`/`cnl-` keys, ranked recs, compact context | Pure helpers + in-process mutex map | None |
+| `apps/server/src/agent/service.ts` `createAgentService.{chat,chatStream,createConversation,listConversations,getConversation,deleteConversation}` | `AgentTurnInput` + optional `StreamEmitter` | `AgentChatResponse` + typed `AgentStreamEvent` stream | Deterministic preview/cancel/place/abort orchestration, `streamText`/`generateText`, revokes `tg_del_` in `finally` | `AgentServiceError` (`400`–`504`) |
+| `apps/server/src/agent/routes.ts` `agentRoutes` | Conversation CRUD + `POST /api/agent/chat` + `POST /api/agent/chat/stream` (SSE) | JSON or `text/event-stream` | `authenticate(services, true)`, `WEB_ORIGIN` CSRF, `60/min` limit, `no-store`, `X-Accel-Buffering: no`, abort propagation | `400`, `401`, `403`, `404`, `409`, `429`, `500`, `502`, `503`, `504` |

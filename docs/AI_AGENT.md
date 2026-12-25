@@ -117,3 +117,11 @@ Never expose any of these to `apps/web`, client bundles, logs, prompts, tool res
 - Persistent multi-turn conversation storage with owner RLS and safe server-held pending `confirmationId` storage tied to explicit browser confirmation clicks.
 - Trusted out-of-band confirmation workflow unlocking `place_order` and `cancel_order` only after explicit user action bound to the exact preview/order ID.
 - Live streaming chat responses (`streamText` + SSE/UI message stream) with visible tool traces in Next.js (registered-user `POST /api/agent/chat` is now owner-verified at `P7A-003`).
+
+## Phase 7B / 7C extensions (`P7B-003`, `P7C-003`)
+
+See [CONVERSATIONS_STREAMING.md](CONVERSATIONS_STREAMING.md) for:
+- Hybrid owner-scoped conversation persistence (`createHybridConversationStore()`, local migration `20261225000200_agent_conversations` prepared & NOT deployed) and server-side `ConfirmationVault`.
+- Deterministic English/Hindi/Hinglish checkout & cancellation confirmation state machine (`withConversationLock`, `chk-`/`cnl-` idempotency keys, `"order kar do"` preview-only rule, stale/duplicate affirmative guard).
+- Typed SSE streaming (`POST /api/agent/chat/stream`, `ai@7.1.20` `streamText()`, `ttftMs` measurement, reasoning/thought-signature stripping).
+- Safe `K30` context/token optimizations (omitting duplicated `summary_text` alongside structured `data`, compact instructions, bounded `12`-message window).
