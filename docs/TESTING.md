@@ -904,3 +904,16 @@ Command: `node --import tsx scripts/verify-agent.mjs 46172` with real `GOOGLE_GE
 - `mcp_delegations`: `total: 9, revoked: 9, active_unrevoked: 0, expired_unrevoked: 0, bad_audience: 0, bad_scope: 0, bad_digest: 0, bad_ttl: 0`.
 - `evaluation_tokens`: `total: 221, revoked: 214, active_unrevoked: 4, expired_unrevoked: 3`, `recentUnrevoked: []`.
 - `restaurants: 120, dishes: 3000, total_orders: 28, duplicate_events: 0, conversations: 2, messages: 28`.
+
+## Phase 8A · `P8A-001` (Core Chat Web Interface) · Google Antigravity · 2026-12-25
+
+- **`tests/web-phase8a.test.ts` (4 suites):** Covers XSS-hardened Markdown parsing & URL sanitization (rejecting `javascript:`, `java\tscript:`, `data:`, `vbscript:`, `file:`, `//`, `\\`, keeping raw `<script>`/`<img onerror>` as plain text), incremental chunk-split SSE frame parsing & invalid-frame handling, stream reducer state transitions (`conversation` → `tool_started` → `tool_completed` → `text_delta` → `recommendations` → `done`/`error`), 1-based rank formatting (`01:D2114`, `02:D2421`), and cart normalization for both full REST `GET /api/cart` and compact MCP `cart_updated` payloads.
+- **Unverified manually (owner step):** Live registered-user browser test of `/chat` (streaming Hinglish search, live tool status pill, recommendation card rank alignment, ordinal add + live cart sync, browser refresh persistence, and mobile drawer responsiveness). Zero backend/DB/migration changes; zero live orders created.
+
+## Phase 8A · `P8A-002` (Owner browser verification & final polish) · Google Antigravity · 2026-12-25
+
+- **Owner-performed registered-user browser verification (separate from automated tests):** Verified `/chat` editorial UI, incremental SSE streaming, dark live tool status pill, Rank `01`/`02` structured cards, timeout recovery UX, and single-restaurant `CART_RESTAURANT_CONFLICT` guardrail.
+- **Regression tests added (`P8A-002`):**
+  - `tests/web-phase8a.test.ts` (`6` tests): added interleaved ordered-list + nested-bullet continuity & explicit `<ol start={3}>` numbering test.
+  - `tests/agent-phase7bc.test.ts` (`18` tests): added explicit cross-restaurant replacement guidance test (`clear` → `add` carrying explicit budget, confirming `CART_RESTAURANT_CONFLICT` stays terminal).
+- **Zero database schema, migration, RLS, or catalogue changes; zero live orders created.**

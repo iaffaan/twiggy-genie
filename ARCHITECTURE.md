@@ -6,20 +6,20 @@
 
 ```mermaid
 flowchart LR
-  Browser -->|session and chat| Web[Next.js web and Genie agent]
-  Web <-->|structured requests and responses| Model[Gemini via AI SDK]
-  Web -->|user bearer| MCP[Streamable HTTP /mcp]
-  Client[External MCP client] -->|user bearer| MCP
-  Eval[Evaluation runner] -->|fresh profile| API[Express Commerce API]
-  Eval -->|intent| Web
-  Web -->|profile and order events| API
-  subgraph Backend
-    API --> Core[User-scoped services and policies]
+  Browser -->|HttpOnly session, chat SSE, cart & /approve| Web[Next.js 16 Web UI]
+  Web -->|REST + SSE credentials: include| ExpressAPI
+  Client[External MCP client] -->|evaluation bearer| MCP
+  Eval[Evaluation runner] -->|fresh profile & bearer| ExpressAPI
+  subgraph Backend["Express Backend (apps/server)"]
+    ExpressAPI[REST API & /api/agent/*] --> Agent[Genie Agent Service]
+    Agent <-->|streamText / generateText| Model[Gemini via Vercel AI SDK]
+    Agent -->|delegation / eval bearer| MCP[Streamable HTTP /mcp]
+    ExpressAPI --> Core[User-scoped commerce services]
     MCP --> Core
     Simulator[Order simulator] --> Core
-    Core --> Store[Prisma]
+    Core --> Store[Prisma ORM]
   end
-  Store --> DB[(Supabase PostgreSQL)]
+  Store --> DB[(Supabase PostgreSQL · RLS)]
   Seed[Validated JSON seed] --> DB
 ```
 

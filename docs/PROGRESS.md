@@ -1,4 +1,4 @@
-# Progress · P7C-003
+# Progress · P8A-002
 
 Use [ ] pending, [~] in progress, [!] blocked, [x] completed and [v] verified. Verification requires evidence for the specific check.
 
@@ -43,7 +43,8 @@ Use [ ] pending, [~] in progress, [!] blocked, [x] completed and [v] verified. V
 - [~] P7C-002 follow-up (`DEC-102`, `DEC-103`): Fixed owner-reported Test 4 `HTTP 504 AGENT_TIMEOUT` via atomic `saveTurn()` (`convSaveMs -72%`), combined lock/context SQL, immutable 8-tool schema reuse (`mcpConnectMs -55%`), real-MCP single-item quantity fast-path (`"Make it two."` `11.7s` non-stream / `14.3s` stream, `0` tokens), duplicate-failed-call guard, terminal business-error stop, bounded read-only reconciliation on mutation timeout, strict allergen rule `1b`, and `sanitizeAllergenSafetyClaims()`. Awaiting owner manual registered-user browser re-test of Test 4.
 - [v] P7B-003 / P7C-003 finalized Phase 7B & 7C: All **9/9** owner-performed registered-user browser tests passed (incl. re-tested Test 4 `HTTP 200`, `0` tokens, unchanged `v3` cart, Test 9 incremental SSE `10` chunks), `DEC-104` customer-facing `Asia/Kolkata` (`IST`) expiry formatting preserving UTC contracts, read-only hosted DB audit spotless (`9/9` checksums, `16/16` RLS, `9/9` delegations revoked, `28` orders, `0` duplicate events), `npm.cmd run verify` (`362/362` tests, `17` files), `db:migrate:status`, `db:verify`, `test:runtime`, secret scan, and Git push to `origin/main`. *(Live agent-driven confirmed placement & cancellation, eval high-value approval, process-local vault, `K30` optimization, and deployment remain open.)*
 - [x] Phase 7B/7C persistent multi-turn conversations, deterministic confirmation state machine, and typed SSE streaming (see limitations above).
-- [ ] Phase 8 web interface.
+- [v] P8A-002 finalized Phase 8A web interface on `main` (owner browser-verified `/chat`, editorial UI, SSE streaming, timeout recovery, Rank `01`/`02` cards, `CART_RESTAURANT_CONFLICT` guardrail; auth-aware `/` cleanup, `/profile` read-only + edit split, continuous `<ol start={n}>` Markdown numbering, `"1 item"` pluralization, explicit `clear`→`add` cross-restaurant replace guidance; `18` test files / `369` tests, `0` warnings, Next.js `16.5.3` build). Phase 8B confirmation UX & Playwright E2E pending.
+- [~] Phase 8 web interface (8A verified & published at `P8A-002`; Phase 8B pending).
 - [ ] Phase 9 tracking and memory.
 - [ ] Phase 10 end-to-end evaluations.
 - [ ] Phase 11 bonus review.

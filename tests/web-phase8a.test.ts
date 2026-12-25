@@ -1,0 +1,307 @@
+import { describe, expect, it } from "vitest";
+import {
+  consumeSseBuffer,
+  createInitialStreamTurnState,
+  formatRank,
+  normalizeCartSnapshot,
+  reduceAgentStreamEvent,
+} from "../apps/web/src/lib/agent-stream.js";
+import {
+  parseSafeMarkdown,
+  sanitizeMarkdownUrl,
+  type SafeInlineNode,
+} from "../apps/web/src/lib/markdown-parser.js";
+
+function flattenText(nodes: SafeInlineNode[]): string {
+  return nodes
+    .map((n) => {
+      if (n.type === "text" || n.type === "code") return n.value;
+      if (n.type === "link") return n.label;
+      return flattenText(n.children);
+    })
+    .join("");
+}
+
+describe("Phase 8A · XSS-hardened Markdown parser", () => {
+  it("parses headings, bold/italic, inline code, bullet/ordered lists, and safe links", () => {
+    const blocks = parseSafeMarkdown(
+      [
+        "## Spicy Options",
+        "",
+        "1. **Mysore Masala Dosa** (`D2114`) — *₹272*",
+        "2. Check [approval page](/approve) or [docs](https://example.com/menu)",
+        "",
+        "- Supplied allergen info mein dairy ya peanut list nahi hai.",
+        "- Cross-contact cannot be ruled out.",
+      ].join("\n"),
+    );
+
+    expect(blocks.map((b) => b.type)).toEqual(["heading", "ol", "ul"]);
+    const heading = blocks[0]!;
+    expect(heading.type === "heading" && heading.level).toBe(2);
+    const ol = blocks[1]!;
+    expect(ol.type === "ol" && ol.items.length).toBe(2);
+    if (ol.type === "ol") {
+      expect(ol.start).toBe(1);
+      expect(ol.items[0]!.children.some((n) => n.type === "strong")).toBe(true);
+      expect(ol.items[0]!.children.some((n) => n.type === "code" && n.value === "D2114")).toBe(
+        true,
+      );
+      expect(ol.items[0]!.children.some((n) => n.type === "em")).toBe(true);
+      const links = ol.items[1]!.children.filter((n) => n.type === "link");
+      expect(links).toEqual([
+        { type: "link", label: "approval page", href: "/approve" },
+        { type: "link", label: "docs", href: "https://example.com/menu" },
+      ]);
+    }
+    const ul = blocks[2]!;
+    expect(ul.type === "ul" && ul.items.length).toBe(2);
+  });
+
+  it("keeps ordered list numbering continuous across nested bullets and preserves explicit start", () => {
+    const interleaved = parseSafeMarkdown(
+      [
+        "1. **Sweet Corner 85**",
+        "   - Dish: Mysore Masala Dosa (`D2114`)",
+        "   - Price: ₹272",
+        "",
+        "2. **Dosa Junction 97**",
+        "   - Dish: Chole Bhature (`D2421`)",
+        "   - Price: ₹286",
+      ].join("\n"),
+    );
+    expect(interleaved).toHaveLength(1);
+    const list = interleaved[0]!;
+    expect(list.type).toBe("ol");
+    if (list.type === "ol") {
+      expect(list.start).toBe(1);
+      expect(list.items).toHaveLength(2);
+      expect(list.items[0]?.subItems).toHaveLength(2);
+      expect(list.items[1]?.subItems).toHaveLength(2);
+      expect(flattenText(list.items[0]!.children)).toBe("Sweet Corner 85");
+      expect(flattenText(list.items[1]!.children)).toBe("Dosa Junction 97");
+    }
+
+    const explicitStart = parseSafeMarkdown("3. Third item\n4. Fourth item");
+    expect(explicitStart[0]?.type).toBe("ol");
+    if (explicitStart[0]?.type === "ol") {
+      expect(explicitStart[0].start).toBe(3);
+      expect(explicitStart[0].items).toHaveLength(2);
+    }
+  });
+
+  it("strictly rejects unsafe URL schemes and keeps raw HTML as harmless text", () => {
+    for (const bad of [
+      "javascript:alert(1)",
+      "JAVASCRIPT:alert(1)",
+      "java\tscript:alert(1)",
+      "data:text/html,<script>alert(1)</script>",
+      "vbscript:msgbox(1)",
+      "file:///etc/passwd",
+      "//evil.example/steal",
+      "\\\\evil.example\\steal",
+    ]) {
+      expect(sanitizeMarkdownUrl(bad), bad).toBeNull();
+    }
+    expect(sanitizeMarkdownUrl("/approve")).toBe("/approve");
+    expect(sanitizeMarkdownUrl("https://twiggy.example/ok")).toBe("https://twiggy.example/ok");
+    expect(sanitizeMarkdownUrl("http://localhost:3000/profile")).toBe(
+      "http://localhost:3000/profile",
+    );
+
+    const blocks = parseSafeMarkdown(
+      `Click [bad](javascript:alert(1)) <script>alert(1)</script> <img src=x onerror=alert(1)>`,
+    );
+    expect(blocks).toHaveLength(1);
+    const para = blocks[0]!;
+    expect(para.type).toBe("paragraph");
+    if (para.type === "paragraph") {
+      // No link node created for javascript: URL; rendered purely as plain text.
+      expect(para.children.some((n) => n.type === "link")).toBe(false);
+      expect(flattenText(para.children)).toContain("bad");
+      expect(flattenText(para.children)).toContain("<script>alert(1)</script>");
+    }
+  });
+});
+
+describe("Phase 8A · Incremental SSE parser, reducer & rank consistency", () => {
+  it("handles chunk-split SSE frames, invalid frames safely, and progressive event transitions", () => {
+    const convId = "11111111-1111-4111-8111-111111111111";
+    const c1 = consumeSseBuffer(
+      "",
+      `data: {"type":"conversation","conversationId":"${convId}","persistence":"postgres"}\r\n\r\ndata: {"type":"tool_star`,
+    );
+    expect(c1.events).toHaveLength(1);
+    expect(c1.events[0]?.type).toBe("conversation");
+    expect(c1.rest).toContain('{"type":"tool_star');
+
+    const c2 = consumeSseBuffer(
+      c1.rest,
+      `ted","tool":"search_restaurants","label":"Searching restaurants..."}\n\ndata: {bad json}\n\ndata: {"type":"unknown_type"}\n\ndata: {"type":"text_delta","delta":"Hello "}\n\ndata: {"type":"text_delta","delta":"bhai!"}\n\n`,
+    );
+    expect(c2.invalidFrames).toBe(2);
+    expect(c2.events.map((e) => e.type)).toEqual(["tool_started", "text_delta", "text_delta"]);
+
+    let state = createInitialStreamTurnState();
+    for (const ev of [...c1.events, ...c2.events]) {
+      state = reduceAgentStreamEvent(state, ev);
+    }
+    expect(state.conversationId).toBe(convId);
+    expect(state.persistence).toBe("postgres");
+    expect(state.activeTool).toEqual({
+      tool: "search_restaurants",
+      label: "Searching restaurants...",
+      status: "running",
+    });
+    expect(state.streamText).toBe("Hello bhai!");
+    expect(state.streaming).toBe(true);
+
+    // Recommendations preserve exact 1-based backend rank ("01", "02").
+    state = reduceAgentStreamEvent(state, {
+      type: "recommendations",
+      items: [
+        {
+          rank: 1,
+          restaurantId: "R085",
+          restaurantName: "Sweet Corner 85",
+          dishId: "D2114",
+          dishName: "Mysore Masala Dosa",
+          price: 272,
+          estimatedTotal: 272,
+          etaMinutes: 20,
+          vegType: "veg",
+          spiceLevel: 4,
+          allergens: [],
+        },
+        {
+          rank: 2,
+          restaurantId: "R097",
+          restaurantName: "Dosa Junction 97",
+          dishId: "D2421",
+          dishName: "Chole Bhature",
+          price: 286,
+          estimatedTotal: 286,
+          etaMinutes: 26,
+          vegType: "veg",
+          spiceLevel: 4,
+          allergens: ["gluten"],
+        },
+      ],
+    });
+    expect(state.recommendations?.map((r) => `${formatRank(r.rank)}:${r.dishId}`)).toEqual([
+      "01:D2114",
+      "02:D2421",
+    ]);
+    expect(formatRank(10)).toBe("10");
+
+    state = reduceAgentStreamEvent(state, {
+      type: "tool_completed",
+      tool: "search_restaurants",
+      durationMs: 4100,
+      summary: "Found 2 restaurant(s).",
+    });
+    expect(state.activeTool?.status).toBe("completed");
+    expect(state.toolHistory).toHaveLength(1);
+
+    state = reduceAgentStreamEvent(state, {
+      type: "done",
+      conversationId: convId,
+      reply: "Hello bhai! Final grounded reply.",
+    });
+    expect(state.streaming).toBe(false);
+    expect(state.completedReply).toBe("Hello bhai! Final grounded reply.");
+  });
+
+  it("transitions to visible error state on SSE error event without hanging", () => {
+    let state = createInitialStreamTurnState();
+    state = reduceAgentStreamEvent(state, {
+      type: "error",
+      code: "AGENT_TIMEOUT",
+      message: "The assistant timed out.",
+    });
+    expect(state.streaming).toBe(false);
+    expect(state.error).toEqual({
+      code: "AGENT_TIMEOUT",
+      message: "The assistant timed out.",
+    });
+  });
+});
+
+describe("Phase 8A · Cart state synchronization", () => {
+  it("normalizes both full REST GET /api/cart and compact MCP cart_updated payloads", () => {
+    const restCart = normalizeCartSnapshot({
+      id: "22222222-2222-4222-8222-222222222222",
+      version: 3,
+      restaurant: { id: "R085", name: "Sweet Corner 85", isOpen: true },
+      items: [
+        {
+          dishId: "D2114",
+          name: "Mysore Masala Dosa",
+          quantity: 1,
+          unitPrice: 272,
+          subtotal: 272,
+          vegType: "veg",
+          jainFriendly: false,
+          spiceLevel: 4,
+          allergens: [],
+          eligible: true,
+          reasons: [],
+        },
+      ],
+      itemCount: 1,
+      subtotal: 272,
+      deliveryFee: 0,
+      total: 272,
+      etaMinutes: 20,
+      defaultBudget: 650,
+      explicitBudget: 300,
+      excludedAllergens: ["dairy", "peanut"],
+      exceedsDefaultBudget: false,
+      exceedsExplicitBudget: false,
+      requiresHighValueApproval: false,
+      checkoutEligible: true,
+      warnings: [{ code: "INFO", message: "Check details." }],
+    });
+    expect(restCart?.version).toBe(3);
+    expect(restCart?.explicitBudget).toBe(300);
+    expect(restCart?.warnings[0]?.message).toBe("Check details.");
+
+    // Compact MCP cart_updated omits `id` and `warnings[].message`
+    let state = createInitialStreamTurnState();
+    state = reduceAgentStreamEvent(state, {
+      type: "cart_updated",
+      cart: {
+        version: 4,
+        restaurant: { id: "R085", name: "Sweet Corner 85", isOpen: true },
+        items: [
+          {
+            dishId: "D2114",
+            name: "Mysore Masala Dosa",
+            quantity: 8,
+            unitPrice: 272,
+            subtotal: 2176,
+            eligible: true,
+            reasons: [],
+          },
+        ],
+        itemCount: 8,
+        subtotal: 2176,
+        deliveryFee: 0,
+        total: 2176,
+        etaMinutes: 20,
+        defaultBudget: 650,
+        explicitBudget: null,
+        exceedsDefaultBudget: true,
+        exceedsExplicitBudget: false,
+        requiresHighValueApproval: true,
+        checkoutEligible: true,
+        warnings: [{ code: "HIGH_VALUE_APPROVAL_REQUIRED" }],
+      },
+    });
+    expect(state.cart?.version).toBe(4);
+    expect(state.cart?.total).toBe(2176);
+    expect(state.cart?.exceedsDefaultBudget).toBe(true);
+    expect(state.cart?.requiresHighValueApproval).toBe(true);
+    expect(normalizeCartSnapshot({ bad: true })).toBeNull();
+  });
+});

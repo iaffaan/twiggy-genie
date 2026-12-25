@@ -21,7 +21,9 @@ import {
 import {
   formatUtcTimestampsForCustomer,
   sanitizeAllergenSafetyClaims,
+  TERMINAL_BUSINESS_ERROR_CODES,
 } from "../apps/server/src/agent/guardrails.js";
+import { GENIE_SYSTEM_INSTRUCTIONS } from "../apps/server/src/agent/prompt.js";
 import { readAgentConfig } from "../apps/server/src/agent/config.js";
 import {
   ConfirmationVault,
@@ -1039,5 +1041,79 @@ describe("Phase 7B/7C · Timeout, business-error termination, fast-path & allerg
     expect(res.pendingCheckout?.expiresAt).toBe(futureIso); // UTC ISO preserved in API contract
     expect(res.reply).not.toContain(futureIso); // Readable IST in customer-facing reply
     expect(res.reply).toContain("IST");
+  });
+
+  it("guides explicit cross-restaurant replacement via clear+add while keeping CART_RESTAURANT_CONFLICT terminal", async () => {
+    expect(TERMINAL_BUSINESS_ERROR_CODES.has("CART_RESTAURANT_CONFLICT")).toBe(true);
+    expect(GENIE_SYSTEM_INSTRUCTIONS).toContain('action:"clear"');
+    expect(GENIE_SYSTEM_INSTRUCTIONS).toContain('action:"replace"');
+    expect(GENIE_SYSTEM_INSTRUCTIONS).toContain("CART_RESTAURANT_CONFLICT");
+
+    const user: Identity = { id: randomUUID(), kind: "evaluation" };
+    const evalTok = newToken();
+    let cartVersion = 3;
+    const fakeMcp = makeFakeMcp((name, args) => {
+      if (name === "add_to_cart" && args.action === "clear") {
+        cartVersion += 1;
+        return {
+          ok: true,
+          structuredContent: { version: cartVersion, restaurant: null, items: [], total: 0 },
+        };
+      }
+      if (name === "add_to_cart" && args.action === "add") {
+        cartVersion += 1;
+        return {
+          ok: true,
+          structuredContent: {
+            version: cartVersion,
+            restaurant: { id: "R097", name: "Dosa Junction 97", isOpen: true },
+            items: [{ dishId: "D2421", name: "Chole Bhature", quantity: 1 }],
+            total: 286,
+          },
+        };
+      }
+      return {
+        ok: false,
+        errorCode: "CART_RESTAURANT_CONFLICT",
+        errorMessage: "Cart already contains items from another restaurant.",
+      };
+    });
+
+    const service = createAgentService(
+      readAgentConfig({ GOOGLE_GENERATIVE_AI_API_KEY: "k" }, 4000),
+      {
+        connectMcp: async () => fakeMcp,
+        conversations: createMemoryConversationStore(),
+        vault: new ConfirmationVault(),
+        runModel: async ({ tools, abortSignal }) => {
+          // Explicit cross-restaurant replacement: clear first, then add carrying explicit budget.
+          await tools.add_to_cart!.execute!(
+            { action: "clear", expectedVersion: 3 },
+            { toolCallId: "clr", messages: [], abortSignal, context: {} },
+          );
+          await tools.add_to_cart!.execute!(
+            { action: "add", dishId: "D2421", expectedVersion: 4, maxTotal: 300 },
+            { toolCallId: "add2", messages: [], abortSignal, context: {} },
+          );
+          return {
+            text: "Replaced your cart with D2421 (INR 286).",
+            stepsCount: 1,
+            ttftMs: null,
+            usage: { inputTokens: 10, outputTokens: 10, totalTokens: 20 },
+          };
+        },
+      },
+    );
+
+    const res = await service.chat({
+      user,
+      evaluationBearer: evalTok,
+      request: { message: "Replace my cart with the 2nd one", history: [] },
+    });
+    expect(fakeMcp.calls.map((c) => `${c.name}:${String(c.args.action)}`)).toEqual([
+      "add_to_cart:clear",
+      "add_to_cart:add",
+    ]);
+    expect(res.reply).toContain("D2421");
   });
 });

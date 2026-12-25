@@ -2,6 +2,32 @@
 
 ## Current checkpoint
 
+P8A-002 (Phase 8A final verified Git checkpoint; supersedes P8A-001) / Google Antigravity (Gemini Helium, High) / 2026-12-25. Published on `main`, parent commit `49c63b7` (`P7B-003`/`P7C-003`, `DEC-104`). Resolve this commit with `git log -1 --format=%H --grep="^feat: implement Phase 8A editorial chat workspace, SSE streaming, safe Markdown and live cart sync$"`. Completes the Editorial Warm Neo-Brutalism `/chat` workspace, auth-aware homepage cleanup (dev badge & health pill removed; backend `/health` & `/health/db` untouched), read-only `/profile` view with separate Edit mode, and three surgical fixes from owner browser testing: continuous Markdown `<ol start={n}>` numbering across nested bullets, cart `"1 item"` / `"N items"` pluralization, and explicit cross-restaurant replacement guidance (`clear` → `add`, keeping `CART_RESTAURANT_CONFLICT` terminal and intact). Zero new dependencies, zero DB/schema/migration/RLS changes, zero live orders, zero Phase 8B work.
+
+### Owner-performed registered-user browser verification (`P8A-002`, separate from automated tests)
+
+- Verified `/chat` Editorial Warm Neo-Brutalism layout, progressive SSE streaming, dark live tool status pill, Rank `01`/`02` structured recommendation cards, timeout recovery UX, and single-restaurant `CART_RESTAURANT_CONFLICT` guardrail.
+- Owner feedback surfaced three UX/bug items resolved in `P8A-002`: homepage dev badge & health pill cleanup + auth-aware CTAs, `/profile` read-only summary + separate Edit mode, continuous ordered-list numbering across nested bullets, cart `"1 item"` pluralization, and explicit cross-restaurant cart replacement guidance.
+
+## Next authorized work
+
+Stop after publishing `P8A-002` to `origin/main`. Do **not** begin Phase 8B (checkout confirmation UX / Playwright E2E) or Phase 9, or deploy the application, without explicit authorization.
+
+## Historical P8A-001
+
+P8A-001 (Phase 8A · Core Chat, Streaming, Recommendations & Cart Sync) / Google Antigravity (Gemini Helium, High) / 2026-12-25. Unstaged and uncommitted on `main`, parent commit `49c63b7` (`P7B-003`/`P7C-003`, `DEC-104`). Updated `ARCHITECTURE.md` Mermaid diagram to match the implemented Express boundary and built the authenticated `/chat` workspace in `apps/web` with the Editorial Warm Neo-Brutalism design system (`#FCFBF2`, `#FFFFFF`, `#141414`, `#E5E4DA`, `#EED8FF`, `#F9A83B`, `#1652F0`), zero-dependency XSS-hardened Markdown (`DEC-105`), incremental SSE client (never auto-retrying mutations/turns on disconnect), dark floating `ToolStatusPill`, 1-based structured `RecommendationCards` (`"01"`, `"02"`), and persistent `CartPanel` synced via `GET /api/cart` + SSE `cart_updated`. Zero new dependencies, zero backend/schema/migration changes, zero live orders, zero commits, zero pushes.
+
+### Phase 8A verification status
+
+- **Automated (`tests/web-phase8a.test.ts`):** Pure unit tests cover XSS-hardened Markdown (`javascript:`, `java\tscript:`, `data:`, `vbscript:`, `//`, raw `<script>`/`<img onerror>`), chunk-split incremental SSE frames & malformed frames, `tool_started`/`tool_completed`/`done`/`error` reducer transitions, 1-based rank consistency (`01:D2114`, `02:D2421`), and cart normalization for both full REST `GET /api/cart` and compact MCP `cart_updated`.
+- **Unverified (awaits owner manual browser check):** Live registered-user browser walkthrough of `/chat` (streaming Hinglish search, tool pill updates, recommendation rank alignment, ordinal add + live cart sync, browser refresh persistence, and mobile viewport drawers). Checkout confirmation UX and Playwright E2E belong to Phase 8B (not started).
+
+## Next authorized work
+
+Stop at `P8A-001`. Leave all changes **unstaged and uncommitted** for owner review and manual registered-account browser verification on `/chat`. Do **not** commit, push, deploy, or begin Phase 8B / Phase 9 without explicit authorization.
+
+## Historical P7C-003 / P7B-003
+
 P7C-003 (includes P7B-003; supersedes P7C-002/P7B-002) / Google Antigravity (Gemini Helium, High) / 2026-12-25. Final verified Phase 7B & 7C Git checkpoint on `main`, parent commit `a834e29` (`P7A-003`, `DEC-094`). Resolve this commit with `git log -1 --format=%H --grep="^feat: implement persistent multi-turn AI conversations, streaming MCP execution and transactional confirmation safeguards$"`. Delivers PostgreSQL-backed multi-turn conversations (`20261225000200_agent_conversations`, `9/9` matching LF checksums, **`16/16` RLS tables enabled**, production fail-closed storage), structured recommendation reconciliation & ordinal resolution, deterministic checkout/cancellation confirmation state machine (`ConfirmationVault` + `withConversationLock` + `chk-`/`cnl-`/`agt-` keys), typed incremental SSE streaming (`POST /api/agent/chat/stream`), atomic `saveTurn()` (`convSaveMs -72%`), combined lock/context SQL, immutable 8-tool schema reuse (`mcpConnectMs -55%`), real-MCP single-item quantity fast-path (`"Make it two."` `0` tokens), strict allergen cross-contact guardrails (`DEC-103`), and customer-facing `Asia/Kolkata` (`IST`) expiry formatting preserving UTC contracts (`DEC-104`). All **9/9** owner-performed registered-user browser tests passed (Test 4 re-tested after fixing the original `504 AGENT_TIMEOUT`). Zero live orders created, zero catalogue edits, zero reseeds, zero deployments.
 
 ### Owner-performed registered-user browser verification (`P7B-003`/`P7C-003`, separate from automated/agent runs)

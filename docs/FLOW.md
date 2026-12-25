@@ -913,3 +913,19 @@ flowchart TD
 | `apps/server/src/agent/authorization.ts` `classifyCheckoutConfirmation`, `classifyCancellationConfirmation`, `withConversationLock`, `checkoutIdempotencyKey`, `cancelIdempotencyKey`, `extractRecommendationsFromToolResult`, `buildCompactContextNote` | Raw user message, conversation mutex key, MCP results, context | Intent (`affirmative`/`negative`/`none`), deterministic `chk-`/`cnl-` keys, ranked recs, compact context | Pure helpers + in-process mutex map | None |
 | `apps/server/src/agent/service.ts` `createAgentService.{chat,chatStream,createConversation,listConversations,getConversation,deleteConversation}` | `AgentTurnInput` + optional `StreamEmitter` | `AgentChatResponse` + typed `AgentStreamEvent` stream | Deterministic preview/cancel/place/abort orchestration, `streamText`/`generateText`, revokes `tg_del_` in `finally` | `AgentServiceError` (`400`–`504`) |
 | `apps/server/src/agent/routes.ts` `agentRoutes` | Conversation CRUD + `POST /api/agent/chat` + `POST /api/agent/chat/stream` (SSE) | JSON or `text/event-stream` | `authenticate(services, true)`, `WEB_ORIGIN` CSRF, `60/min` limit, `no-store`, `X-Accel-Buffering: no`, abort propagation | `400`, `401`, `403`, `404`, `409`, `429`, `500`, `502`, `503`, `504` |
+
+## Phase 8A · Core Chat Web Interface (`/chat`)
+
+### P8A-001 session · Google Antigravity (Gemini Helium, High) · 2026-12-25
+
+- Files created — `apps/web/src/app/chat/page.tsx`, `apps/web/src/lib/{markdown-parser,agent-stream,agent-api}.ts`, `apps/web/src/components/safe-markdown.tsx`, `apps/web/src/components/chat/{chat-workspace,conversation-sidebar,recommendation-cards,cart-panel,tool-status-pill}.tsx`, `tests/web-phase8a.test.ts`.
+- Files modified — `ARCHITECTURE.md`, `apps/web/src/app/{globals.css,page.tsx}`, `docs/{HANDOFF,PROGRESS,CHANGELOG,DECISION,FLOW,TESTING}.md`.
+- Decisions — `DEC-105`.
+
+| File and function | Purpose and inputs | Returns | Storage and side effects | Errors |
+| --- | --- | --- | --- | --- |
+| `apps/web/src/lib/markdown-parser.ts` `parseSafeMarkdown`, `sanitizeMarkdownUrl` | Untrusted assistant Markdown string | Safe AST blocks/inlines; `http(s):` or `/...` URLs only | Pure (zero DOM / HTML injection) | Unsafe URLs downgraded to plain text |
+| `apps/web/src/components/safe-markdown.tsx` `SafeMarkdown` | `content` string | React element tree (no `dangerouslySetInnerHTML`) | Pure UI | None |
+| `apps/web/src/lib/agent-stream.ts` `consumeSseBuffer`, `reduceAgentStreamEvent`, `normalizeCartSnapshot`, `formatRank` | Rolling SSE text buffer, `AgentStreamEvent`, REST/MCP cart payload | Typed events, immutable `StreamTurnState`, normalized `CartSnapshot`, 2-digit rank | Pure state helpers | Counts malformed/unknown frames safely |
+| `apps/web/src/lib/agent-api.ts` `listConversations`, `createConversation`, `getConversation`, `deleteConversation`, `fetchCart`, `streamChat` | Session cookies (`credentials: "include"`), message, `AbortSignal`, `onEvent` | Parsed DTOs or streamed events | Calls Express `/api/agent/*` & `/api/cart`; single session refresh on `401`; **never** auto-retries mutations or streams | `AccountError` / visible stream error |
+| `apps/web/src/components/chat/chat-workspace.tsx` `ChatWorkspace` | Authenticated registered browser session | Responsive 3-pane chat workspace + mobile drawers | Hydrates profile/list/cart, streams SSE incrementally, resets safely on delete/disconnect | Redirects `401` → `/login`; recovery banner on SSE interruption |

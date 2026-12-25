@@ -2081,3 +2081,23 @@ Append every meaningful technology, library choice or installation, algorithm, a
 - Affected files — `apps/server/src/agent/{authorization,guardrails,prompt,service}.ts`, `tests/agent-phase7bc.test.ts`
 - Verification method — Regression test in `tests/agent-phase7bc.test.ts` verifying `expiresAtDisplay`, context note, reply conversion, duplicate-`IST` collapse, and preserved UTC `pendingCheckout.expiresAt`.
 - Related decisions — DEC-088
+
+## DEC-105 · Zero-dependency XSS-hardened Markdown renderer and editorial warm neo-brutalism chat workspace (`/chat`)
+
+- Decision ID — DEC-105
+- Date — 2026-12-25
+- Agent — Google Antigravity (Model: Gemini Helium, Reasoning effort: High)
+- Development phase — 8A
+- Status — Accepted
+- Problem — Phase 8A required a responsive, accessible authenticated chat UI (`/chat`) consuming existing Express REST + SSE endpoints, displaying live tool activity, 1-based structured recommendation cards, persistent cart sync, and XSS-hardened Markdown without rewriting working `/login`, `/signup`, `/profile`, or `/approve` pages or adding risky dependencies.
+- Context — Inspection of `apps/web/package.json` showed only `next@16.5.3`, `react@19.3.1`, `react-dom@19.3.1`, `tailwindcss@4.3.5`, and `@twiggy/shared` installed (no `shadcn/ui`, `motion`, or Markdown package). `ARCHITECTURE.md` still had an outdated diagram showing Next.js hosting the Genie agent.
+- Selected approach — Update `ARCHITECTURE.md` Mermaid diagram to reflect Express hosting the Genie agent, `/api/agent/*`, `/mcp`, and Gemini. Implement a pure, zero-dependency, XSS-hardened Markdown AST parser (`apps/web/src/lib/markdown-parser.ts`) + React renderer (`apps/web/src/components/safe-markdown.tsx`) that rejects raw HTML, script/event attributes, and unsafe URL schemes (`javascript:`, `data:`, `vbscript:`, `file:`, `//`) with zero `dangerouslySetInnerHTML`. Build pure SSE/cart helpers (`apps/web/src/lib/agent-stream.ts`), browser API client (`apps/web/src/lib/agent-api.ts`) never auto-retrying streams/mutations, and modular editorial warm neo-brutalism UI components under `apps/web/src/components/chat/` using scoped CSS tokens & `prefers-reduced-motion` animations in `globals.css`.
+- Alternatives considered — Adding `react-markdown` + `rehype-sanitize` + `framer-motion` (deferred — avoids unnecessary React 19 peer/bundle churn when a tight pure parser covers headings, bold/italic, lists, inline code, and safe links deterministically); calling Gemini/MCP from Next.js routes (rejected — violates implemented Express boundary).
+- Why this approach was selected — Zero new dependencies, zero supply-chain surface, 100% deterministic XSS protection, clean Vitest coverage without `jsdom`, full compatibility with React 19.3.1 / Next.js 16.5.3, and zero regressions on existing account pages.
+- Why other approaches were rejected — Extra libraries add peer risk and bundle weight without needed features in Phase 8A.
+- Advantages — Fast static build, strict WCAG AA contrast (`#FCFBF2`/`#FFFFFF`/`#141414`/`#E5E4DA`/`#EED8FF`/`#F9A83B`/`#1652F0`), `formatCustomerTime()` IST formatting everywhere, clean handling of both full REST `GET /api/cart` and compact MCP `cart_updated` payloads.
+- Disadvantages — Markdown subset excludes tables/images/code fences by design (sufficient for chat replies; can extend safely later if needed).
+- Trade-offs and security implications — Strengthens XSS defense with zero `dangerouslySetInnerHTML`; never auto-replays disconnected turns or mutations.
+- Affected files — `ARCHITECTURE.md`, `apps/web/src/app/globals.css`, `apps/web/src/app/page.tsx`, `apps/web/src/app/chat/page.tsx`, `apps/web/src/lib/{markdown-parser,agent-stream,agent-api}.ts`, `apps/web/src/components/safe-markdown.tsx`, `apps/web/src/components/chat/{chat-workspace,conversation-sidebar,recommendation-cards,cart-panel,tool-status-pill}.tsx`, `tests/web-phase8a.test.ts`
+- Verification method — `npm.cmd run verify` (`tests/web-phase8a.test.ts` + Next.js 16.5.3 build).
+- Related decisions — DEC-088, DEC-103, DEC-104

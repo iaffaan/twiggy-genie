@@ -5,17 +5,30 @@ import { useRouter } from "next/navigation";
 import { cities, preferences, allergens, profileSchema, type Profile } from "@twiggy/shared";
 import { AccountError, call, profile, feedback } from "../../../lib/account";
 
+const DIET_LABELS: Record<(typeof preferences)[number], string> = {
+  veg: "Vegetarian",
+  jain: "Jain",
+  eggetarian: "Eggetarian",
+  nonveg: "Non-vegetarian",
+};
+
 export default function ProfilePage() {
   const router = useRouter();
   const [user, setUser] = useState<Profile>();
+  const [editing, setEditing] = useState(false);
   const [notice, setNotice] = useState("");
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
+
   useEffect(() => {
     let current = true;
     profile().then(
       (value) => {
-        if (current) setUser(value);
+        if (current) {
+          setUser(value);
+          // Only open edit mode automatically if profile has never been completed.
+          setEditing(!value.complete);
+        }
       },
       (error) => {
         if (!current) return;
@@ -27,6 +40,7 @@ export default function ProfilePage() {
       current = false;
     };
   }, [router]);
+
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const f = new FormData(event.currentTarget);
@@ -44,12 +58,16 @@ export default function ProfilePage() {
       },
     });
     setSaved(false);
-    if (!update.success) return setNotice("Check your name, preferences, address and coordinates.");
+    if (!update.success) {
+      return setNotice("Check your name, preferences, address and coordinates.");
+    }
     setBusy(true);
     setNotice("");
     try {
-      setUser(await profile(update.data));
+      const updated = await profile(update.data);
+      setUser(updated);
       setSaved(true);
+      setEditing(false);
     } catch (error) {
       if (error instanceof AccountError && error.status === 401) router.replace("/login");
       else setNotice(feedback(error));
@@ -57,6 +75,7 @@ export default function ProfilePage() {
       setBusy(false);
     }
   }
+
   async function logout() {
     setBusy(true);
     setSaved(false);
@@ -70,7 +89,8 @@ export default function ProfilePage() {
       setBusy(false);
     }
   }
-  if (!user)
+
+  if (!user) {
     return (
       <section className="panel text-center" role="status">
         {notice || "Checking your session…"}
@@ -81,155 +101,296 @@ export default function ProfilePage() {
         )}
       </section>
     );
+  }
+
   return (
-    <section className="panel">
-      <div className="flex items-center justify-between gap-4">
-        <h1>Your profile</h1>
-        <div className="flex items-center gap-4">
-          <Link className="text-sm font-bold text-orange-800 no-underline" href="/approve">
+    <section className="panel genie-shell border-[1.5px] border-[#141414] shadow-[3px_3px_0_#141414]">
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#E5E4DA] pb-5">
+        <div>
+          <h1 className="genie-serif text-4xl font-normal tracking-tight text-[#141414]">
+            Your profile
+          </h1>
+          <p className="mt-1 mb-0 text-sm text-[#525148]">
+            {editing
+              ? "Update your dietary preferences, budget, and delivery address."
+              : user.complete
+                ? "Your saved ordering preferences and delivery address."
+                : "Complete your profile to save your preferences."}
+          </p>
+        </div>
+
+        <nav aria-label="Profile navigation" className="flex flex-wrap items-center gap-3">
+          <Link
+            href="/chat"
+            className="rounded-lg border border-[#E5E4DA] bg-[#FCFBF2] px-3 py-1.5 text-xs font-bold text-[#141414] no-underline hover:border-[#141414]"
+          >
+            Chat
+          </Link>
+          <Link
+            href="/approve"
+            className="rounded-lg border border-[#E5E4DA] bg-[#FCFBF2] px-3 py-1.5 text-xs font-bold text-[#141414] no-underline hover:border-[#141414]"
+          >
             Approvals
           </Link>
-          <button disabled={busy} className="font-bold text-orange-800" onClick={logout}>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={logout}
+            className="cursor-pointer rounded-lg border border-[#141414] bg-white px-3 py-1.5 text-xs font-bold text-[#141414] hover:bg-[#FCFBF2]"
+          >
             Sign out
           </button>
-        </div>
+        </nav>
       </div>
-      <p>
-        {user.complete
-          ? "Update your preferences and delivery details."
-          : "Complete your profile to save your preferences."}
-      </p>
-      <form onSubmit={save} className="grid gap-5 sm:grid-cols-2">
-        <label>
-          Display name
-          <input
-            required
-            name="displayName"
-            maxLength={80}
-            autoComplete="nickname"
-            defaultValue={user.displayName ?? ""}
-          />
-        </label>
-        <label>
-          City
-          <select name="city" required defaultValue={user.city ?? ""}>
-            <option value="">Choose city</option>
-            {cities.map((c) => (
-              <option key={c}>{c}</option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Diet
-          <select name="diet" required defaultValue={user.diet ?? ""}>
-            <option value="">Choose diet</option>
-            {preferences.map((d) => (
-              <option key={d} value={d}>
-                {
-                  {
-                    veg: "Vegetarian",
-                    jain: "Jain",
-                    eggetarian: "Eggetarian",
-                    nonveg: "Non-vegetarian",
-                  }[d]
-                }
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Default budget (₹)
-          <input
-            name="budget"
-            type="number"
-            required
-            min="1"
-            max="1000000"
-            defaultValue={user.budget ?? 500}
-          />
-        </label>
-        <fieldset className="sm:col-span-2">
-          <legend>Allergens to avoid</legend>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {allergens.map((a) => (
-              <label
-                className="flex items-center gap-2 rounded-xl border border-stone-200 px-3 py-2 capitalize"
-                key={a}
-              >
-                <input
-                  type="checkbox"
-                  name="allergens"
-                  value={a}
-                  defaultChecked={user.allergens.includes(a)}
-                />
-                {a.replace("_", " ")}
-              </label>
-            ))}
+
+      {saved && !editing && (
+        <div
+          role="status"
+          className="mt-5 rounded-xl border border-[#141414] bg-[#EED8FF] px-4 py-2.5 text-sm font-semibold text-[#141414]"
+        >
+          Profile saved.
+        </div>
+      )}
+
+      {notice && !editing && (
+        <div
+          role="alert"
+          className="mt-5 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-2.5 text-sm font-medium text-[#991B1B]"
+        >
+          {notice}
+        </div>
+      )}
+
+      {!editing ? (
+        <div className="mt-6 space-y-5">
+          <dl className="grid gap-3.5 sm:grid-cols-2">
+            <div className="genie-card p-4">
+              <dt className="genie-micro text-[#525148]">Display name</dt>
+              <dd className="mt-1.5 text-base font-bold text-[#141414]">
+                {user.displayName || "Not set"}
+              </dd>
+            </div>
+
+            <div className="genie-card p-4">
+              <dt className="genie-micro text-[#525148]">City</dt>
+              <dd className="mt-1.5 text-base font-bold text-[#141414]">
+                {user.city || "Not set"}
+              </dd>
+            </div>
+
+            <div className="genie-card p-4">
+              <dt className="genie-micro text-[#525148]">Diet</dt>
+              <dd className="mt-2">
+                {user.diet ? (
+                  <span className="genie-micro inline-flex rounded-full bg-[#F9A83B] px-3 py-1 text-[#141414]">
+                    {DIET_LABELS[user.diet]}
+                  </span>
+                ) : (
+                  <span className="text-sm text-[#525148]">Not set</span>
+                )}
+              </dd>
+            </div>
+
+            <div className="genie-card p-4">
+              <dt className="genie-micro text-[#525148]">Default budget</dt>
+              <dd className="mt-1.5 text-base font-bold text-[#141414]">
+                {user.budget !== null ? `₹${user.budget}` : "Not set"}
+              </dd>
+            </div>
+
+            <div className="genie-card p-4 sm:col-span-2">
+              <dt className="genie-micro text-[#525148]">Allergens to avoid</dt>
+              <dd className="mt-2 flex flex-wrap gap-2">
+                {user.allergens.length > 0 ? (
+                  user.allergens.map((a) => (
+                    <span
+                      key={a}
+                      className="genie-micro rounded-full bg-[#EED8FF] px-3 py-1 text-[#141414]"
+                    >
+                      {a.replace("_", " ")}
+                    </span>
+                  ))
+                ) : (
+                  <span className="text-sm text-[#525148]">None selected</span>
+                )}
+              </dd>
+            </div>
+
+            <div className="genie-card p-4">
+              <dt className="genie-micro text-[#525148]">Address label</dt>
+              <dd className="mt-1.5 text-base font-bold text-[#141414]">
+                {user.address?.label || "Not set"}
+              </dd>
+            </div>
+
+            <div className="genie-card p-4">
+              <dt className="genie-micro text-[#525148]">Coordinates</dt>
+              <dd className="mt-1.5 font-mono text-sm text-[#141414]">
+                {user.address ? `${user.address.lat}, ${user.address.lng}` : "Not set"}
+              </dd>
+            </div>
+
+            <div className="genie-card p-4 sm:col-span-2">
+              <dt className="genie-micro text-[#525148]">Delivery address</dt>
+              <dd className="mt-1.5 text-sm font-medium text-[#141414]">
+                {user.address?.text || "Not set"}
+              </dd>
+            </div>
+          </dl>
+
+          <div className="flex justify-end pt-2">
+            <button
+              type="button"
+              onClick={() => {
+                setSaved(false);
+                setNotice("");
+                setEditing(true);
+              }}
+              className="genie-cta cursor-pointer px-5 py-2.5 text-sm font-bold"
+            >
+              Edit profile
+            </button>
           </div>
-          <small>
-            Only the listed allergens are supported. An unlisted allergy cannot be checked.
+        </div>
+      ) : (
+        <form onSubmit={save} className="mt-6 grid gap-5 sm:grid-cols-2">
+          <label>
+            Display name
+            <input
+              required
+              name="displayName"
+              maxLength={80}
+              autoComplete="nickname"
+              defaultValue={user.displayName ?? ""}
+            />
+          </label>
+          <label>
+            City
+            <select name="city" required defaultValue={user.city ?? ""}>
+              <option value="">Choose city</option>
+              {cities.map((c) => (
+                <option key={c}>{c}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Diet
+            <select name="diet" required defaultValue={user.diet ?? ""}>
+              <option value="">Choose diet</option>
+              {preferences.map((d) => (
+                <option key={d} value={d}>
+                  {DIET_LABELS[d]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Default budget (₹)
+            <input
+              name="budget"
+              type="number"
+              required
+              min="1"
+              max="1000000"
+              defaultValue={user.budget ?? 500}
+            />
+          </label>
+          <fieldset className="sm:col-span-2">
+            <legend>Allergens to avoid</legend>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {allergens.map((a) => (
+                <label
+                  className="flex items-center gap-2 rounded-xl border border-[#E5E4DA] bg-[#FCFBF2] px-3 py-2 capitalize"
+                  key={a}
+                >
+                  <input
+                    type="checkbox"
+                    name="allergens"
+                    value={a}
+                    defaultChecked={user.allergens.includes(a)}
+                  />
+                  {a.replace("_", " ")}
+                </label>
+              ))}
+            </div>
+            <small>
+              Only the listed allergens are supported. An unlisted allergy cannot be checked.
+            </small>
+          </fieldset>
+          <label>
+            Address label
+            <input
+              required
+              name="label"
+              maxLength={40}
+              defaultValue={user.address?.label ?? "Home"}
+            />
+          </label>
+          <label>
+            Delivery address
+            <input
+              required
+              name="address"
+              maxLength={300}
+              autoComplete="street-address"
+              defaultValue={user.address?.text ?? ""}
+            />
+          </label>
+          <small className="sm:col-span-2">
+            Drop a pin in your preferred map app. Copy its decimal latitude first, then longitude.
           </small>
-        </fieldset>
-        <label>
-          Address label
-          <input
-            required
-            name="label"
-            maxLength={40}
-            defaultValue={user.address?.label ?? "Home"}
-          />
-        </label>
-        <label>
-          Delivery address
-          <input
-            required
-            name="address"
-            maxLength={300}
-            autoComplete="street-address"
-            defaultValue={user.address?.text ?? ""}
-          />
-        </label>
-        <small className="sm:col-span-2">
-          Drop a pin in your preferred map app. Copy its decimal latitude first, then longitude.
-        </small>
-        <label>
-          Latitude
-          <input
-            required
-            type="number"
-            step="any"
-            min="-90"
-            max="90"
-            name="lat"
-            defaultValue={user.address?.lat}
-          />
-        </label>
-        <label>
-          Longitude
-          <input
-            required
-            type="number"
-            step="any"
-            min="-180"
-            max="180"
-            name="lng"
-            defaultValue={user.address?.lng}
-          />
-        </label>
-        {notice && (
-          <span role="alert" className="sm:col-span-2">
-            {notice}
-          </span>
-        )}
-        {saved && (
-          <span className="sm:col-span-2 text-green-800" role="status">
-            Profile saved.
-          </span>
-        )}
-        <button disabled={busy} className="primary sm:col-span-2">
-          {busy ? "Working…" : "Save profile"}
-        </button>
-      </form>
+          <label>
+            Latitude
+            <input
+              required
+              type="number"
+              step="any"
+              min="-90"
+              max="90"
+              name="lat"
+              defaultValue={user.address?.lat}
+            />
+          </label>
+          <label>
+            Longitude
+            <input
+              required
+              type="number"
+              step="any"
+              min="-180"
+              max="180"
+              name="lng"
+              defaultValue={user.address?.lng}
+            />
+          </label>
+          {notice && (
+            <span role="alert" className="sm:col-span-2">
+              {notice}
+            </span>
+          )}
+          <div className="flex flex-wrap items-center justify-end gap-3 pt-2 sm:col-span-2">
+            {user.complete && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setNotice("");
+                  setEditing(false);
+                }}
+                className="cursor-pointer rounded-xl border-[1.5px] border-[#141414] bg-white px-5 py-2.5 text-sm font-bold text-[#141414] hover:bg-[#FCFBF2]"
+              >
+                Cancel
+              </button>
+            )}
+            <button
+              disabled={busy}
+              className="genie-cta cursor-pointer px-6 py-2.5 text-sm font-bold"
+            >
+              {busy ? "Saving…" : "Save changes"}
+            </button>
+          </div>
+        </form>
+      )}
     </section>
   );
 }
