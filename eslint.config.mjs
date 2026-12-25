@@ -13,6 +13,8 @@ export default defineConfig([
       "coverage/**",
       "data/**",
       "packages/database/src/generated/**",
+      "playwright-report/**",
+      "test-results/**",
     ],
   },
   js.configs.recommended,

@@ -32,6 +32,14 @@ function fixture() {
   const subject = randomUUID();
   const registered: Identity = { id: randomUUID(), kind: "registered" };
   const services: Services = {
+    delegations: {
+      issue: async () => {
+        throw new Error("Unused in identity unit fixture");
+      },
+      resolve: async () => null,
+      revoke: async () => {},
+      revokeAllForUser: async () => 0,
+    },
     auth: {
       signup: async () => "confirm",
       login: async (credentials) => (credentials.password === login.password ? session : null),

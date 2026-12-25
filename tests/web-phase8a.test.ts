@@ -304,4 +304,80 @@ describe("Phase 8A · Cart state synchronization", () => {
     expect(state.cart?.requiresHighValueApproval).toBe(true);
     expect(normalizeCartSnapshot({ bad: true })).toBeNull();
   });
+
+  it("handles checkout preview, high-value approval, order placed, and cancellation events without leaking digests", () => {
+    const expiresAt = "2026-12-25T15:00:00.000Z";
+    let state = createInitialStreamTurnState();
+    state = reduceAgentStreamEvent(state, {
+      type: "checkout_preview",
+      preview: {
+        cartVersion: 3,
+        restaurantId: "R085",
+        restaurantName: "Sweet Corner 85",
+        items: [
+          {
+            dishId: "D2114",
+            name: "Mysore Masala Dosa",
+            quantity: 8,
+            unitPrice: 272,
+            subtotal: 2176,
+          },
+        ],
+        subtotal: 2176,
+        deliveryFee: 0,
+        total: 2176,
+        etaMinutes: 20,
+        requiresHighValueApproval: true,
+        expiresAt,
+        warnings: [],
+        status: "pending",
+      },
+    });
+    expect(state.pendingCheckout?.total).toBe(2176);
+    expect(JSON.stringify(state.pendingCheckout)).not.toContain("confirmationId");
+    expect(JSON.stringify(state.pendingCheckout)).not.toContain("confirmationDigest");
+
+    state = reduceAgentStreamEvent(state, {
+      type: "high_value_approval_required",
+      approvalUrl: "/approve",
+      total: 2176,
+      expiresAt,
+      allowed: true,
+      message: "Approval required on /approve.",
+    });
+    expect(state.highValueApproval?.approvalUrl).toBe("/approve");
+
+    state = reduceAgentStreamEvent(state, {
+      type: "order_placed",
+      orderId: "33333333-3333-4333-8333-333333333333",
+      status: "PLACED",
+      total: 2176,
+      etaMinutes: 20,
+      placedAt: expiresAt,
+    });
+    expect(state.pendingCheckout).toBeNull();
+    expect(state.highValueApproval).toBeNull();
+    expect(state.orderPlaced?.total).toBe(2176);
+
+    state = reduceAgentStreamEvent(state, {
+      type: "cancellation_confirmation",
+      orderId: "33333333-3333-4333-8333-333333333333",
+      status: "PLACED",
+      total: 2176,
+      expiresAt,
+      message: "Confirm cancellation.",
+    });
+    expect(state.pendingCancellation?.status).toBe("PLACED");
+
+    state = reduceAgentStreamEvent(state, {
+      type: "order_cancelled",
+      orderId: "33333333-3333-4333-8333-333333333333",
+      previousStatus: "PLACED",
+      status: "CANCELLED",
+      cancelledAt: expiresAt,
+      simulated: true,
+    });
+    expect(state.pendingCancellation).toBeNull();
+    expect(state.orderCancelled?.previousStatus).toBe("PLACED");
+  });
 });

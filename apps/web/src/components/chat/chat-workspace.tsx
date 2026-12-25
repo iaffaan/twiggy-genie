@@ -11,13 +11,16 @@ import {
 } from "react";
 import {
   formatCustomerTime,
+  pendingApprovalResponseSchema,
   type AgentConversationSummary,
+  type AgentPendingCancellation,
   type AgentRecommendationRef,
   type AgentTimings,
   type AgentUsage,
+  type PendingApprovalResponse,
   type Profile,
 } from "@twiggy/shared";
-import { AccountError, feedback, profile as loadProfile } from "../../lib/account";
+import { AccountError, call, feedback, profile as loadProfile } from "../../lib/account";
 import {
   createConversation,
   deleteConversation,
@@ -31,10 +34,13 @@ import {
   reduceAgentStreamEvent,
   type ActiveToolState,
   type CartSnapshot,
+  type PublicPendingCheckout,
   type UiMessage,
 } from "../../lib/agent-stream";
 import { SafeMarkdown } from "../safe-markdown";
+import { ApprovalsDrawer } from "./approvals-drawer";
 import { CartPanel } from "./cart-panel";
+import { CancellationConfirmCard, CheckoutPreviewCard } from "./checkout-preview-card";
 import { ConversationSidebar } from "./conversation-sidebar";
 import { RecommendationCards } from "./recommendation-cards";
 import { ToolStatusPill } from "./tool-status-pill";
@@ -53,6 +59,10 @@ export function ChatWorkspace() {
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
   const [messages, setMessages] = useState<UiMessage[]>([]);
   const [recommendations, setRecommendations] = useState<AgentRecommendationRef[]>([]);
+  const [pendingCheckout, setPendingCheckout] = useState<PublicPendingCheckout | null>(null);
+  const [pendingCancellation, setPendingCancellation] = useState<AgentPendingCancellation | null>(
+    null,
+  );
   const [cart, setCart] = useState<CartSnapshot | null>(null);
   const [cartLoading, setCartLoading] = useState(false);
   const [cartError, setCartError] = useState("");
@@ -70,6 +80,24 @@ export function ChatWorkspace() {
   const [bannerError, setBannerError] = useState("");
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
+  const [approvalsOpen, setApprovalsOpen] = useState(false);
+  const [approvalState, setApprovalState] = useState<PendingApprovalResponse | null>(null);
+  const [approvalLoading, setApprovalLoading] = useState(false);
+
+  const refreshApproval = useCallback(async () => {
+    setApprovalLoading(true);
+    try {
+      const response = await call("orders/approvals/pending", "GET");
+      setApprovalState(pendingApprovalResponseSchema.parse(await response.json()));
+    } catch {
+      // Quietly keep previous state if background check fails; opening drawer shows Retry/Refresh.
+    } finally {
+      setApprovalLoading(false);
+    }
+  }, []);
+
+  const hasPendingApproval =
+    approvalState?.status === "PENDING" || approvalState?.status === "CHALLENGED";
 
   const abortRef = useRef<AbortController | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
@@ -131,6 +159,8 @@ export function ChatWorkspace() {
           })),
         );
         setRecommendations(detail.recommendations ?? []);
+        setPendingCheckout(detail.pendingCheckout ?? null);
+        setPendingCancellation(detail.pendingCancellation ?? null);
         setMobileSidebarOpen(false);
         void refreshCart();
       } catch (error) {
@@ -153,7 +183,7 @@ export function ChatWorkspace() {
       async (p) => {
         if (!active) return;
         setUser(p);
-        const [items] = await Promise.all([refreshList(), refreshCart()]);
+        const [items] = await Promise.all([refreshList(), refreshCart(), refreshApproval()]);
         if (active && items.length > 0 && items[0]) {
           await openConversation(items[0].id);
         }
@@ -186,6 +216,7 @@ export function ChatWorkspace() {
       if (e.key === "Escape") {
         setMobileSidebarOpen(false);
         setMobileCartOpen(false);
+        setApprovalsOpen(false);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -204,6 +235,8 @@ export function ChatWorkspace() {
       setActiveConvId(created.id);
       setMessages([]);
       setRecommendations([]);
+      setPendingCheckout(null);
+      setPendingCancellation(null);
       setMobileSidebarOpen(false);
       void refreshList();
       composerRef.current?.focus();
@@ -227,6 +260,8 @@ export function ChatWorkspace() {
           setActiveConvId(null);
           setMessages([]);
           setRecommendations([]);
+          setPendingCheckout(null);
+          setPendingCancellation(null);
           setActiveTool(null);
           setStreamError(null);
           if (remaining[0]) {
@@ -307,8 +342,31 @@ export function ChatWorkspace() {
             if (event.type === "recommendations" && turnState.recommendations) {
               setRecommendations(turnState.recommendations);
             }
+            if (event.type === "checkout_preview" && turnState.pendingCheckout) {
+              setPendingCheckout(turnState.pendingCheckout);
+              if (turnState.pendingCheckout.requiresHighValueApproval) {
+                void refreshApproval();
+              }
+            }
+            if (event.type === "high_value_approval_required") {
+              void refreshApproval();
+            }
+            if (event.type === "order_placed") {
+              setPendingCheckout(null);
+              void refreshCart();
+            }
+            if (event.type === "cancellation_confirmation" && turnState.pendingCancellation) {
+              setPendingCancellation(turnState.pendingCancellation);
+            }
+            if (event.type === "order_cancelled") {
+              setPendingCancellation(null);
+            }
             if (event.type === "cart_updated" && turnState.cart) {
               setCart(turnState.cart);
+            }
+            if (event.type === "tool_completed" && event.tool === "add_to_cart") {
+              // Cart mutations invalidate any prior pending checkout preview.
+              setPendingCheckout(null);
             }
             if (event.type === "metadata") {
               setLastUsage(turnState.usage);
@@ -356,6 +414,14 @@ export function ChatWorkspace() {
           );
         } else if (result.sawDone) {
           setActiveTool((prev) => (prev?.status === "running" ? null : prev));
+          // Sync pending preview/cancellation strictly from authoritative server state on decline/confirm.
+          const isCancelOrDecline =
+            /\b(don'?t|do\s+not|no|nahi|mat|cancel\s+preview|keep\s+order)\b/i.test(text);
+          if (isCancelOrDecline) {
+            if (pendingCheckout) setPendingCheckout(null);
+            if (pendingCancellation) setPendingCancellation(null);
+            void refreshCart();
+          }
         }
 
         void refreshList();
@@ -407,7 +473,16 @@ export function ChatWorkspace() {
         composerRef.current?.focus();
       }
     },
-    [activeConvId, refreshList, router, streaming],
+    [
+      activeConvId,
+      pendingCancellation,
+      pendingCheckout,
+      refreshApproval,
+      refreshCart,
+      refreshList,
+      router,
+      streaming,
+    ],
   );
 
   function handleSubmit(e: FormEvent<HTMLFormElement>) {
@@ -463,6 +538,11 @@ export function ChatWorkspace() {
           activeId={activeConvId}
           loading={listLoading}
           disabled={streaming}
+          hasPendingApproval={hasPendingApproval}
+          onOpenApprovals={() => {
+            setApprovalsOpen(true);
+            void refreshApproval();
+          }}
           onSelect={(id) => void openConversation(id)}
           onCreate={() => void handleNewConversation()}
           onDelete={(id) => void handleDeleteConversation(id)}
@@ -489,6 +569,12 @@ export function ChatWorkspace() {
               activeId={activeConvId}
               loading={listLoading}
               disabled={streaming}
+              hasPendingApproval={hasPendingApproval}
+              onOpenApprovals={() => {
+                setMobileSidebarOpen(false);
+                setApprovalsOpen(true);
+                void refreshApproval();
+              }}
               onSelect={(id) => void openConversation(id)}
               onCreate={() => void handleNewConversation()}
               onDelete={(id) => void handleDeleteConversation(id)}
@@ -653,6 +739,24 @@ export function ChatWorkspace() {
                 );
               })}
 
+              {/* Pending Checkout Preview / Cancellation Confirmation Card */}
+              {pendingCheckout && (
+                <CheckoutPreviewCard
+                  preview={pendingCheckout}
+                  disabled={streaming}
+                  onConfirm={() => void sendMessage("Yes, confirm.")}
+                  onCancel={() => void sendMessage("Actually don't order.")}
+                />
+              )}
+              {pendingCancellation && !pendingCheckout && (
+                <CancellationConfirmCard
+                  pending={pendingCancellation}
+                  disabled={streaming}
+                  onConfirm={() => void sendMessage("Yes, cancel my order.")}
+                  onKeep={() => void sendMessage("No, keep my order.")}
+                />
+              )}
+
               {/* Live Tool Activity Floating Capsule */}
               {(streaming || activeTool) && (
                 <div className="flex items-center justify-between gap-2 pt-1">
@@ -773,6 +877,17 @@ export function ChatWorkspace() {
             />
           </div>
         </div>
+      )}
+
+      {/* In-chat High-Value Approvals Drawer (cookie-only /api/orders/approvals/*) */}
+      {approvalsOpen && (
+        <ApprovalsDrawer
+          state={approvalState}
+          loading={approvalLoading}
+          onStateChange={(next) => setApprovalState(next)}
+          onRefresh={refreshApproval}
+          onClose={() => setApprovalsOpen(false)}
+        />
       )}
     </div>
   );

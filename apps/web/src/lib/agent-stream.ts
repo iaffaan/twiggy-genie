@@ -2,12 +2,16 @@
 // Shared between the Next.js chat workspace and Vitest unit tests (zero DOM/React coupling).
 import {
   agentStreamEventSchema,
+  type AgentPendingCancellation,
+  type AgentPendingCheckout,
   type AgentPersistenceMode,
   type AgentRecommendationRef,
   type AgentStreamEvent,
   type AgentTimings,
   type AgentUsage,
 } from "@twiggy/shared";
+
+export type PublicPendingCheckout = Omit<AgentPendingCheckout, "confirmationDigest">;
 
 export function formatRank(rank: number): string {
   return String(rank).padStart(2, "0");
@@ -179,6 +183,26 @@ export type StreamTurnState = {
   toolHistory: ActiveToolState[];
   recommendations: AgentRecommendationRef[] | null;
   cart: CartSnapshot | null;
+  pendingCheckout: PublicPendingCheckout | null;
+  pendingCancellation: AgentPendingCancellation | null;
+  highValueApproval: {
+    approvalUrl: string | null;
+    total: number;
+    expiresAt: string;
+    allowed: boolean;
+    message: string;
+  } | null;
+  orderPlaced: {
+    orderId: string;
+    total: number;
+    etaMinutes: number;
+    placedAt: string;
+  } | null;
+  orderCancelled: {
+    orderId: string;
+    previousStatus: "PLACED" | "ACCEPTED";
+    cancelledAt: string;
+  } | null;
   usage: AgentUsage | null;
   timings: AgentTimings | null;
   error: { code: string; message: string } | null;
@@ -195,6 +219,11 @@ export function createInitialStreamTurnState(): StreamTurnState {
     toolHistory: [],
     recommendations: null,
     cart: null,
+    pendingCheckout: null,
+    pendingCancellation: null,
+    highValueApproval: null,
+    orderPlaced: null,
+    orderCancelled: null,
     usage: null,
     timings: null,
     error: null,
@@ -303,6 +332,56 @@ export function reduceAgentStreamEvent(
       const normalized = normalizeCartSnapshot(event.cart);
       return normalized ? { ...state, cart: normalized } : state;
     }
+    case "checkout_preview":
+      return {
+        ...state,
+        pendingCheckout: event.preview,
+      };
+    case "high_value_approval_required":
+      return {
+        ...state,
+        highValueApproval: {
+          approvalUrl: event.approvalUrl,
+          total: event.total,
+          expiresAt: event.expiresAt,
+          allowed: event.allowed,
+          message: event.message,
+        },
+      };
+    case "order_placed":
+      return {
+        ...state,
+        pendingCheckout: null,
+        highValueApproval: null,
+        orderPlaced: {
+          orderId: event.orderId,
+          total: event.total,
+          etaMinutes: event.etaMinutes,
+          placedAt: event.placedAt,
+        },
+      };
+    case "cancellation_confirmation":
+      return {
+        ...state,
+        pendingCancellation: {
+          orderId: event.orderId,
+          status: event.status,
+          restaurantName: "Order",
+          total: event.total,
+          expiresAt: event.expiresAt,
+          statusState: "pending",
+        },
+      };
+    case "order_cancelled":
+      return {
+        ...state,
+        pendingCancellation: null,
+        orderCancelled: {
+          orderId: event.orderId,
+          previousStatus: event.previousStatus,
+          cancelledAt: event.cancelledAt,
+        },
+      };
     case "metadata":
       return {
         ...state,

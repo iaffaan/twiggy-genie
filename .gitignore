@@ -164,3 +164,7 @@ vite.config.ts.timestamp-*
 /apps/web/AGENTS.md
 
 /packages/database/src/generated/
+
+# Playwright output artifacts
+/playwright-report/
+/test-results/

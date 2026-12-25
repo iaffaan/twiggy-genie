@@ -917,3 +917,15 @@ Command: `node --import tsx scripts/verify-agent.mjs 46172` with real `GOOGLE_GE
   - `tests/web-phase8a.test.ts` (`6` tests): added interleaved ordered-list + nested-bullet continuity & explicit `<ol start={3}>` numbering test.
   - `tests/agent-phase7bc.test.ts` (`18` tests): added explicit cross-restaurant replacement guidance test (`clear` → `add` carrying explicit budget, confirming `CART_RESTAURANT_CONFLICT` stays terminal).
 - **Zero database schema, migration, RLS, or catalogue changes; zero live orders created.**
+
+## Phase 8B · `P8B-001` (Checkout Confirmation UX, `/approve` Handoff & Playwright E2E) · Google Antigravity · 2026-12-25
+
+- **Playwright E2E (`npm.cmd run test:e2e`, `@playwright/test@1.66.1`, mocked `/api/**`):** `tests/e2e/chat-phase8b.spec.ts` covers all 4 G1 gates — (1) keyboard Tab/`Shift+Enter`/`Enter`/`Escape`/ARIA live status, (2) `390×844` mobile viewport with zero overflow and working drawers, (3) interrupted SSE stream recovery with zero auto-replay plus manual Refresh/Retry, and (4) standard negative confirmation clearing preview safely + high-value `> INR 2,000` `/approve` handoff with `"Back to chat"` return link (0 live orders, 0 Gemini calls).
+- **Vitest unit tests (`tests/web-phase8a.test.ts`):** Added reducer tests covering `checkout_preview`, `high_value_approval_required`, `order_placed`, `cancellation_confirmation`, and `order_cancelled` (zero `confirmationId`/`confirmationDigest` exposure).
+- **Unverified live (owner step):** Live registered-user browser test of the preview card, negative confirmation, `/approve` navigation link/return, and mobile layout (without placing a live order).
+
+## Phase 8B · `P8B-002` (Final polish, in-chat approvals & G1 sign-off) · Google Antigravity · 2026-12-25
+
+- **Owner browser review (separate from automated tests):** Reviewed Phase 8B and requested four polish upgrades completed in `P8B-002` (`/approve` primary link white contrast fix, in-chat cookie-only `ApprovalsDrawer`, `CartPanel` visual polish, and `icon.svg` favicon).
+- **Automated verification:** `npm.cmd run verify` (`18` Vitest files / `370` tests, `0` warnings, Next.js `16.5.3` build incl. `/icon.svg`) and `npm.cmd run test:e2e` (`4/4` Playwright G1 gates, mocked API/SSE, `0` live orders / `0` Gemini calls) both passed.
+- **Open limitations retained:** Live agent-driven confirmed `place_order`/`cancel_order` via `/chat` remains unverified; external eval-bearer high-value approval stays fail-closed (`K23`); `ConfirmationVault` is process-local; `K30` optimization & production deployment remain pending.

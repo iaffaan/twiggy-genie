@@ -2,6 +2,33 @@
 
 ## Current checkpoint
 
+P8B-002 (Phase 8 complete — final verified Git checkpoint; supersedes P8B-001) / Google Antigravity (Gemini Helium, High) / 2026-12-25. Published on `main`, parent commit `9f81b2c` (`P8A-002`). Resolve this commit with `git log -1 --format=%H --grep="^feat: implement Phase 8B checkout confirmation UX, in-chat approvals, cart polish and Playwright G1 E2E suite$"`. Delivers `CheckoutPreviewCard` & `CancellationConfirmCard` in `/chat` (backend deterministic state machine stays sole authority), `/approve` `"Back to chat"` high-contrast button fix (`#FFFFFF`, no underline via `.account .panel a:not(.primary):not(.genie-cta)`), in-chat cookie-only `ApprovalsDrawer` (with fresh password reauth & pending badge; standalone `/approve` preserved), polished `CartPanel` (illustrated empty state, storefront/ETA/bill-summary badges, dashed receipt divider, `aria-hidden` icons), crisp `apps/web/src/app/icon.svg` favicon, and deterministic 4-gate Playwright G1 E2E suite (`@playwright/test@1.66.1`, `DEC-106`, mocked API/SSE, 0 live orders / 0 Gemini calls). Zero DB/schema/migration/RLS changes.
+
+### Owner-performed browser review (`P8B-002`, separate from automated tests)
+
+- Owner reviewed Phase 8B in browser and requested four targeted UI/UX upgrades completed in `P8B-002`: `/approve` `"Back to chat"` contrast fix, in-chat `ApprovalsDrawer` wired to cookie-only `/api/orders/approvals/*`, `CartPanel` visual polish, and `icon.svg` brand favicon.
+- *Limitations retained:* Live agent-driven confirmed `place_order` / `cancel_order` via `/chat` remains unverified (covered by automated fixtures); external eval-bearer high-value approval stays fail-closed (`K23`); `ConfirmationVault` is process-local; `K30` optimization & production deployment remain pending.
+
+## Next authorized work
+
+Stop after publishing `P8B-002` to `origin/main`. Do **not** begin Phase 9 (live order-tracking SSE / preference memory) or deploy the application without explicit authorization.
+
+## Historical P8B-001
+
+P8B-001 (Phase 8B · Checkout Confirmation UX, High-Value `/approve` Handoff & Playwright E2E) / Google Antigravity (Gemini Helium, High) / 2026-12-25. Unstaged and uncommitted on `main`, parent commit `9f81b2c` (`P8A-002`). Adds `CheckoutPreviewCard` & `CancellationConfirmCard` in `/chat` (sending normal unambiguous user turns through `POST /api/agent/chat/stream` so backend confirmation & mutex remain sole authority; high-value `> INR 2,000` hands off to `/approve`), `"Back to chat"` return link on every `/approve` state view, clearer `/approve` CTA in `CartPanel`, and deterministic Playwright E2E suite (`@playwright/test@1.66.1`, `tests/e2e/chat-phase8b.spec.ts`) covering all four `DEVELOPMENT_PLAN.md` G1 acceptance gates with mocked `/api/**` routes (zero Gemini calls, zero DB writes, zero live orders). Zero DB/schema/migration/RLS changes; zero commits/pushes.
+
+### Phase 8B verification status
+
+- **Playwright E2E (`npm.cmd run test:e2e`, mocked API/SSE):** 4/4 G1 gates (`keyboard accessibility + Shift+Enter/Enter/Escape/ARIA`, `390×844 mobile viewport + drawers`, `interrupted SSE recovery without auto-replay`, `declined preview + high-value /approve handoff & Back to chat`).
+- **Vitest unit tests (`tests/web-phase8a.test.ts`):** Added reducer tests for `checkout_preview`, `high_value_approval_required`, `order_placed`, `cancellation_confirmation`, `order_cancelled` (confirming zero `confirmationId`/`confirmationDigest` exposure).
+- **Unverified live (owner step):** Live registered-user browser test of the new in-chat preview card, negative confirmation, `/approve` link/return flow, and mobile layout (without placing a live order). Live confirmed `place_order` / `cancel_order` via `/chat` remains unverified.
+
+## Next authorized work
+
+Stop at `P8B-001`. Leave all changes **unstaged and uncommitted** for owner review and manual browser verification. Do **not** commit, push, deploy, or begin Phase 9 without explicit authorization.
+
+## Historical P8A-002
+
 P8A-002 (Phase 8A final verified Git checkpoint; supersedes P8A-001) / Google Antigravity (Gemini Helium, High) / 2026-12-25. Published on `main`, parent commit `49c63b7` (`P7B-003`/`P7C-003`, `DEC-104`). Resolve this commit with `git log -1 --format=%H --grep="^feat: implement Phase 8A editorial chat workspace, SSE streaming, safe Markdown and live cart sync$"`. Completes the Editorial Warm Neo-Brutalism `/chat` workspace, auth-aware homepage cleanup (dev badge & health pill removed; backend `/health` & `/health/db` untouched), read-only `/profile` view with separate Edit mode, and three surgical fixes from owner browser testing: continuous Markdown `<ol start={n}>` numbering across nested bullets, cart `"1 item"` / `"N items"` pluralization, and explicit cross-restaurant replacement guidance (`clear` → `add`, keeping `CART_RESTAURANT_CONFLICT` terminal and intact). Zero new dependencies, zero DB/schema/migration/RLS changes, zero live orders, zero Phase 8B work.
 
 ### Owner-performed registered-user browser verification (`P8A-002`, separate from automated tests)

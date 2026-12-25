@@ -929,3 +929,16 @@ flowchart TD
 | `apps/web/src/lib/agent-stream.ts` `consumeSseBuffer`, `reduceAgentStreamEvent`, `normalizeCartSnapshot`, `formatRank` | Rolling SSE text buffer, `AgentStreamEvent`, REST/MCP cart payload | Typed events, immutable `StreamTurnState`, normalized `CartSnapshot`, 2-digit rank | Pure state helpers | Counts malformed/unknown frames safely |
 | `apps/web/src/lib/agent-api.ts` `listConversations`, `createConversation`, `getConversation`, `deleteConversation`, `fetchCart`, `streamChat` | Session cookies (`credentials: "include"`), message, `AbortSignal`, `onEvent` | Parsed DTOs or streamed events | Calls Express `/api/agent/*` & `/api/cart`; single session refresh on `401`; **never** auto-retries mutations or streams | `AccountError` / visible stream error |
 | `apps/web/src/components/chat/chat-workspace.tsx` `ChatWorkspace` | Authenticated registered browser session | Responsive 3-pane chat workspace + mobile drawers | Hydrates profile/list/cart, streams SSE incrementally, resets safely on delete/disconnect | Redirects `401` → `/login`; recovery banner on SSE interruption |
+
+## Phase 8B · Checkout Confirmation UX, `/approve` Handoff & Playwright E2E
+
+### P8B-001 session · Google Antigravity (Gemini Helium, High) · 2026-12-25
+
+- Files created — `apps/web/src/components/chat/checkout-preview-card.tsx`, `playwright.config.ts`, `tests/e2e/chat-phase8b.spec.ts`.
+- Files modified — `package.json`, `package-lock.json`, `.gitignore`, `eslint.config.mjs`, `apps/web/src/lib/agent-stream.ts`, `apps/web/src/components/chat/{cart-panel,chat-workspace}.tsx`, `apps/web/src/app/(account)/approve/page.tsx`, `tests/web-phase8a.test.ts`, `docs/{HANDOFF,PROGRESS,CHANGELOG,DECISION,FLOW,TESTING}.md`.
+- Decisions — `DEC-106`.
+
+| File and function | Purpose and inputs | Returns | Storage and side effects | Errors |
+| --- | --- | --- | --- | --- |
+| `apps/web/src/components/chat/checkout-preview-card.tsx` `CheckoutPreviewCard`, `CancellationConfirmCard` | Public `pendingCheckout`/`pendingCancellation` (no digest/raw ID), action callbacks | High-contrast preview/cancel confirmation UI with `formatCustomerTime()` IST expiry | Calls `sendMessage()` through normal SSE stream; high-value `> INR 2,000` directs user to `/approve` | Disabled while streaming |
+| `tests/e2e/chat-phase8b.spec.ts` | Intercepted `/api/**` routes against local Next.js build | 4 Playwright G1 acceptance tests | Zero live Gemini calls, zero DB writes, zero live orders | Fails on overflow, auto-replay, raw UTC ISO, or leaked confirm button |

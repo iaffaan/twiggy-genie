@@ -8,6 +8,8 @@ export function ConversationSidebar({
   activeId,
   loading,
   disabled,
+  hasPendingApproval,
+  onOpenApprovals,
   onSelect,
   onCreate,
   onDelete,
@@ -17,6 +19,8 @@ export function ConversationSidebar({
   activeId: string | null;
   loading: boolean;
   disabled: boolean;
+  hasPendingApproval?: boolean;
+  onOpenApprovals?: () => void;
   onSelect: (id: string) => void;
   onCreate: () => void;
   onDelete: (id: string) => void;
@@ -153,12 +157,28 @@ export function ConversationSidebar({
         >
           Profile
         </Link>
-        <Link
-          href="/approve"
-          className="text-[#141414] underline decoration-[#E5E4DA] underline-offset-2 hover:decoration-[#141414]"
-        >
-          Approvals
-        </Link>
+        {onOpenApprovals ? (
+          <button
+            type="button"
+            onClick={onOpenApprovals}
+            className="inline-flex cursor-pointer items-center gap-1.5 text-[#141414] underline decoration-[#E5E4DA] underline-offset-2 hover:decoration-[#141414]"
+          >
+            <span>Approvals</span>
+            {hasPendingApproval && (
+              <span
+                aria-label="Pending approval"
+                className="inline-block size-2 rounded-full border border-[#141414] bg-[#F9A83B]"
+              />
+            )}
+          </button>
+        ) : (
+          <Link
+            href="/approve"
+            className="text-[#141414] underline decoration-[#E5E4DA] underline-offset-2 hover:decoration-[#141414]"
+          >
+            Approvals
+          </Link>
+        )}
         <Link href="/" className="text-[#525148] hover:text-[#141414]">
           Home
         </Link>

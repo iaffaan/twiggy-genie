@@ -41,8 +41,13 @@ body {
 .account .primary {
   @apply rounded-xl bg-orange-700 px-5 py-3 font-bold text-white hover:bg-orange-800;
 }
-.account .panel a {
+.account .panel a:not(.primary):not(.genie-cta) {
   @apply font-semibold text-orange-800 underline;
+}
+.account .panel a.primary,
+.account .panel a.genie-cta {
+  color: #ffffff;
+  text-decoration: none;
 }
 .account [role="alert"] {
   @apply text-sm text-red-800;

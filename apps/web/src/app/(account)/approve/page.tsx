@@ -120,9 +120,14 @@ export default function ApprovePage() {
       <section className="panel text-center" role="status">
         <h1>Sign in required</h1>
         <p>Sign in with your registered Twiggy account to review high-value approvals.</p>
-        <Link className="primary inline-block no-underline" href="/login">
-          Sign in
-        </Link>
+        <div className="flex flex-wrap justify-center gap-3">
+          <Link className="primary inline-block no-underline" href="/login">
+            Sign in
+          </Link>
+          <Link className="self-center px-4 py-2" href="/chat">
+            Back to chat
+          </Link>
+        </div>
       </section>
     );
   }
@@ -145,9 +150,14 @@ export default function ApprovePage() {
       <section className="panel text-center" role="status">
         <h1>Order rejected</h1>
         <p>This high-value preview was invalidated. Your cart has not been changed.</p>
-        <Link className="primary inline-block no-underline" href="/profile">
-          Back to profile
-        </Link>
+        <div className="flex flex-wrap justify-center gap-3">
+          <Link className="primary inline-block no-underline" href="/chat">
+            Back to chat
+          </Link>
+          <Link className="self-center px-4 py-2" href="/profile">
+            Back to profile
+          </Link>
+        </div>
       </section>
     );
   }
@@ -158,7 +168,14 @@ export default function ApprovePage() {
         <h1>No pending approvals</h1>
         <p>You have no high-value simulated orders above ₹2,000 awaiting approval.</p>
         <div className="flex flex-wrap justify-center gap-3">
-          <button className="primary" onClick={() => void load()}>
+          <Link className="primary inline-block no-underline" href="/chat">
+            Back to chat
+          </Link>
+          <button
+            type="button"
+            className="self-center rounded-xl border border-stone-300 px-4 py-2 font-semibold"
+            onClick={() => void load()}
+          >
             Refresh
           </button>
           <Link className="self-center px-4 py-2" href="/profile">
@@ -177,9 +194,14 @@ export default function ApprovePage() {
           The ₹{state.amount} preview expired at {formatCustomerTime(new Date(state.expiresAt))}.
           Request a new order preview before approving.
         </p>
-        <Link className="primary inline-block no-underline" href="/profile">
-          Back to profile
-        </Link>
+        <div className="flex flex-wrap justify-center gap-3">
+          <Link className="primary inline-block no-underline" href="/chat">
+            Back to chat
+          </Link>
+          <Link className="self-center px-4 py-2" href="/profile">
+            Back to profile
+          </Link>
+        </div>
       </section>
     );
   }
@@ -189,9 +211,14 @@ export default function ApprovePage() {
       <section className="panel text-center" role="alert">
         <h1>Preview no longer valid</h1>
         <p>{state.message}</p>
-        <Link className="primary inline-block no-underline" href="/profile">
-          Back to profile
-        </Link>
+        <div className="flex flex-wrap justify-center gap-3">
+          <Link className="primary inline-block no-underline" href="/chat">
+            Back to chat
+          </Link>
+          <Link className="self-center px-4 py-2" href="/profile">
+            Back to profile
+          </Link>
+        </div>
       </section>
     );
   }
@@ -202,11 +229,16 @@ export default function ApprovePage() {
   return (
     <section className="panel space-y-6">
       <div>
-        <div className="flex items-start justify-between gap-4">
+        <div className="flex flex-wrap items-start justify-between gap-4">
           <h1>{alreadyApproved ? "High-value order approved" : "Approve high-value order"}</h1>
-          <span className="rounded-full bg-orange-100 px-3 py-1 text-xs font-bold text-orange-900">
-            Simulated order
-          </span>
+          <div className="flex items-center gap-3">
+            <span className="rounded-full bg-orange-100 px-3 py-1 text-xs font-bold text-orange-900">
+              Simulated order
+            </span>
+            <Link className="text-sm font-bold text-orange-800" href="/chat">
+              Back to chat
+            </Link>
+          </div>
         </div>
         <p className="mb-0">
           Orders above ₹2,000 require separate account verification. No real payment will be
@@ -273,10 +305,15 @@ export default function ApprovePage() {
       {alreadyApproved ? (
         <div
           role="status"
-          className="rounded-2xl border border-green-200 bg-green-50 p-4 text-sm text-green-950"
+          className="space-y-3 rounded-2xl border border-green-200 bg-green-50 p-4 text-sm text-green-950"
         >
-          Approval recorded for <strong>₹{state.total}</strong>. Return to your checkout session to
-          complete placement before <strong>{expiryIst}</strong>.
+          <p className="m-0">
+            Approval recorded for <strong>₹{state.total}</strong>. Return to your checkout session
+            to complete placement before <strong>{expiryIst}</strong>.
+          </p>
+          <Link className="primary inline-block no-underline" href="/chat">
+            Back to chat
+          </Link>
         </div>
       ) : (
         <form onSubmit={approve} className="space-y-4">

@@ -202,3 +202,17 @@ Finalized Phase 6B-2B Git checkpoint on `main`. Confirmed zero code defects acro
 - Redesigned `/profile` (`apps/web/src/app/(account)/profile/page.tsx`) with editorial read-only summary view by default and explicit `"Edit profile"` toggle (`"Save changes"` / `"Cancel"`), preserving exact `GET/PATCH /api/profile` contract and validation.
 - Fixed three owner-reported bugs: continuous Markdown `<ol start={n}>` numbering across nested bullets (`markdown-parser.ts`, `safe-markdown.tsx`), cart `"1 item"` / `"N items"` pluralization (`cart-panel.tsx`), and explicit cross-restaurant replacement prompt guidance (`clear` → `add` while preserving `CART_RESTAURANT_CONFLICT` terminal guardrail in `apps/server/src/agent/prompt.ts`).
 - Added regression tests in `tests/web-phase8a.test.ts` and `tests/agent-phase7bc.test.ts` (`18` files / `369` tests), recorded owner browser verification, and published `P8A-002` to `origin/main`.
+
+## P8B-001 · 2026-12-25 · Google Antigravity (Gemini Helium, High)
+
+- Added `CheckoutPreviewCard` and `CancellationConfirmCard` (`apps/web/src/components/chat/checkout-preview-card.tsx`), extended `apps/web/src/lib/agent-stream.ts` for checkout/approval/order/cancellation SSE events (never exposing `confirmationId`/`confirmationDigest`), and wired cards into `apps/web/src/components/chat/chat-workspace.tsx` delegating all confirmation authority to `POST /api/agent/chat/stream`.
+- Upgraded high-value `/approve` CTA in `apps/web/src/components/chat/cart-panel.tsx` (`total > 2000 || requiresHighValueApproval`) and added `"Back to chat"` links on every state view of `apps/web/src/app/(account)/approve/page.tsx`.
+- Installed pinned `@playwright/test@1.66.1` (`0` vulnerabilities, `DEC-106`), added `playwright.config.ts`, `test:e2e` script, Vitest `--exclude "tests/e2e/**"`, `.gitignore`/`eslint.config.mjs` entries, and deterministic 4-gate G1 E2E suite (`tests/e2e/chat-phase8b.spec.ts`). Zero DB/migration/RLS changes, zero live orders, zero commits/pushes.
+
+## P8B-002 · 2026-12-25 · Google Antigravity (Gemini Helium, High)
+
+- Fixed `/approve` `"Back to chat"` button contrast clash in `apps/web/src/app/globals.css` (`.account .panel a:not(.primary):not(.genie-cta)` + explicit white non-underlined `.primary`/`.genie-cta` links).
+- Added in-chat cookie-only `ApprovalsDrawer` (`apps/web/src/components/chat/approvals-drawer.tsx`) wired strictly to `/api/orders/approvals/{pending,approve,reject}` with fresh password reauth and pending indicator badge in `ConversationSidebar` (standalone `/approve` preserved).
+- Upgraded `CartPanel` visual polish (illustrated empty basket SVG, header bag icon, restaurant/ETA badges, dashed receipt divider, `aria-hidden="true"` decorative marks).
+- Added crisp Next.js App Router SVG favicon (`apps/web/src/app/icon.svg`).
+- Verified `npm.cmd run verify` (`370/370` Vitest tests, `0` warnings, Next.js `16.5.3` build), `npm.cmd run test:e2e` (`4/4` Playwright G1 gates), secret/artifact scan, and published `P8B-002` to `origin/main`.

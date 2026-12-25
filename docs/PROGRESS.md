@@ -1,4 +1,4 @@
-# Progress · P8A-002
+# Progress · P8B-002
 
 Use [ ] pending, [~] in progress, [!] blocked, [x] completed and [v] verified. Verification requires evidence for the specific check.
 
@@ -44,7 +44,8 @@ Use [ ] pending, [~] in progress, [!] blocked, [x] completed and [v] verified. V
 - [v] P7B-003 / P7C-003 finalized Phase 7B & 7C: All **9/9** owner-performed registered-user browser tests passed (incl. re-tested Test 4 `HTTP 200`, `0` tokens, unchanged `v3` cart, Test 9 incremental SSE `10` chunks), `DEC-104` customer-facing `Asia/Kolkata` (`IST`) expiry formatting preserving UTC contracts, read-only hosted DB audit spotless (`9/9` checksums, `16/16` RLS, `9/9` delegations revoked, `28` orders, `0` duplicate events), `npm.cmd run verify` (`362/362` tests, `17` files), `db:migrate:status`, `db:verify`, `test:runtime`, secret scan, and Git push to `origin/main`. *(Live agent-driven confirmed placement & cancellation, eval high-value approval, process-local vault, `K30` optimization, and deployment remain open.)*
 - [x] Phase 7B/7C persistent multi-turn conversations, deterministic confirmation state machine, and typed SSE streaming (see limitations above).
 - [v] P8A-002 finalized Phase 8A web interface on `main` (owner browser-verified `/chat`, editorial UI, SSE streaming, timeout recovery, Rank `01`/`02` cards, `CART_RESTAURANT_CONFLICT` guardrail; auth-aware `/` cleanup, `/profile` read-only + edit split, continuous `<ol start={n}>` Markdown numbering, `"1 item"` pluralization, explicit `clear`→`add` cross-restaurant replace guidance; `18` test files / `369` tests, `0` warnings, Next.js `16.5.3` build). Phase 8B confirmation UX & Playwright E2E pending.
-- [~] Phase 8 web interface (8A verified & published at `P8A-002`; Phase 8B pending).
+- [v] P8B-002 finalized Phase 8B (Web Interface · G1 complete) on `main`: `CheckoutPreviewCard` / `CancellationConfirmCard`, `/approve` `"Back to chat"` high-contrast contrast fix, in-chat cookie-only `ApprovalsDrawer` (with pending badge), polished `CartPanel`, `icon.svg` favicon, `@playwright/test@1.66.1` G1 E2E suite (`4/4` passing, mocked API/SSE, `0` live orders / `0` Gemini calls), `18` Vitest files / `370` tests, `0` warnings, Next.js `16.5.3` build.
+- [v] Phase 8 web interface (8A published at `P8A-002`; 8B finalized & published at `P8B-002`).
 - [ ] Phase 9 tracking and memory.
 - [ ] Phase 10 end-to-end evaluations.
 - [ ] Phase 11 bonus review.

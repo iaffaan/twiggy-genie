@@ -2101,3 +2101,23 @@ Append every meaningful technology, library choice or installation, algorithm, a
 - Affected files — `ARCHITECTURE.md`, `apps/web/src/app/globals.css`, `apps/web/src/app/page.tsx`, `apps/web/src/app/chat/page.tsx`, `apps/web/src/lib/{markdown-parser,agent-stream,agent-api}.ts`, `apps/web/src/components/safe-markdown.tsx`, `apps/web/src/components/chat/{chat-workspace,conversation-sidebar,recommendation-cards,cart-panel,tool-status-pill}.tsx`, `tests/web-phase8a.test.ts`
 - Verification method — `npm.cmd run verify` (`tests/web-phase8a.test.ts` + Next.js 16.5.3 build).
 - Related decisions — DEC-088, DEC-103, DEC-104
+
+## DEC-106 · In-chat confirmation cards delegating authority to backend & `@playwright/test@1.66.1` for G1 E2E
+
+- Decision ID — DEC-106
+- Date — 2026-12-25
+- Agent — Google Antigravity (Model: Gemini Helium, Reasoning effort: High)
+- Development phase — 8B
+- Status — Accepted
+- Problem — Phase 8B needed explicit in-chat checkout preview & cancellation confirmation UI, smooth high-value `/approve` handoff/return, and headless Playwright E2E coverage across all four `DEVELOPMENT_PLAN.md` G1 acceptance gates without weakening backend authorization or breaking Vitest.
+- Context — `@playwright/test@1.66.1` supports `node >= 20` (compatible with Node `22.23.2` and Next.js `16.5.3`) with `0` audit vulnerabilities.
+- Selected approach — Add `CheckoutPreviewCard` and `CancellationConfirmCard` (`apps/web/src/components/chat/checkout-preview-card.tsx`) rendering server-computed totals, `formatCustomerTime()` IST expiry, and zero secrets/`confirmationId`. Action buttons (`"Confirm & place order"`, `"Cancel / Don't order"`, `"Confirm cancellation"`, `"Keep order"`) send normal unambiguous user turns through `POST /api/agent/chat/stream` so backend deterministic authorization and mutex remain the sole authority. High-value previews (`> INR 2,000`) replace direct confirmation with a `/approve` handoff link; `/approve` adds `"Back to chat"` on every state view. Install `@playwright/test@1.66.1` as root `devDependency` with `playwright.config.ts`, `test:e2e` script, and `--exclude "tests/e2e/**"` on Vitest `test` script. Mock `/api/**` routes deterministically in `tests/e2e/chat-phase8b.spec.ts` (zero Gemini calls, zero DB writes, zero live orders).
+- Alternatives considered — Adding direct `POST /api/orders` button in chat (rejected — bypasses backend conversational state machine); running Playwright against live Gemini/hosted DB (rejected — consumes quota, flakes, and risks live writes).
+- Why this approach was selected — Keeps security authority 100% server-side while delivering fast, repeatable, deterministic E2E verification on Windows.
+- Why other approaches were rejected — Direct placement buttons widen trust surface; live E2E violates zero-order boundaries.
+- Advantages — Full G1 gate coverage (`keyboard`, `390×844` mobile drawers, SSE drop recovery without auto-replay, declined preview & `/approve` handoff), zero DB/backend contract changes.
+- Disadvantages — Mocked API routes do not replace live end-to-end registered-user placement/cancellation verification (kept noted under limitations).
+- Trade-offs and security implications — Preserves all backend confirmation, high-value `/approve`, and MCP safeguards.
+- Affected files — `package.json`, `package-lock.json`, `playwright.config.ts`, `.gitignore`, `eslint.config.mjs`, `apps/web/src/lib/agent-stream.ts`, `apps/web/src/components/chat/{checkout-preview-card,cart-panel,chat-workspace}.tsx`, `apps/web/src/app/(account)/approve/page.tsx`, `tests/e2e/chat-phase8b.spec.ts`, `tests/web-phase8a.test.ts`
+- Verification method — `npm.cmd run verify` and `npm.cmd run test:e2e`.
+- Related decisions — DEC-096, DEC-104, DEC-105
