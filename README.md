@@ -221,3 +221,35 @@ Run `npm.cmd run test:mcp:checkout -- 46169` against a loopback API with `SIMULA
 ## Phase History
 
 Phase 0 covers the engineering plan and a reproducible audit of the supplied food catalog. Phase 1 adds a development page and a health API. Phase 2 adds Supabase PostgreSQL ingestion and database health. Phase 3 adds [authentication and profiles](docs/AUTHENTICATION.md). Phase 4 adds [personalized catalogue search](docs/COMMERCE.md). Phase 5A adds [persistent cart management and deterministic safety](docs/CART.md). Phase 5B adds [simulated checkout and receipts](docs/CHECKOUT.md). Phase 5C adds [order lifecycle, tracking, cancellation and the persistent simulator](docs/ORDER_LIFECYCLE.md). Phase 6A adds [authenticated MCP discovery](docs/MCP.md). Phase 6B-1 adds restaurant discovery, personalized menus and cart tools. Phase 6B-2A adds MCP preview and simulated placement. Phase 6B-2B adds `track_order` and `cancel_order` (all **8** required production MCP tools). Phase 6B-2C (`P6B2C-002`) verifies registered-user `/approve` high-value browser approval, fixes duplicate `IST` display, and enforces `50 km` city delivery serviceability (`DELIVERY_LOCATION_UNSERVICEABLE`). Phase 7A (`P7A-003`) completes and owner-verifies the Gemini AI agent foundation (`ai@7.1.20`, `@ai-sdk/google@4.0.149`, `gemini-3.1-flash-lite`), reusable Streamable HTTP MCP client (`@modelcontextprotocol/client@2.6.0`), authenticated `POST /api/agent/chat`, deterministic blocking of `place_order`/`cancel_order`, and deployed registered-user delegation migration (`20261225000100_mcp_delegations`, `8/8` matching LF checksums, `2/2` owner test delegations revoked). Phases 7B/7C (`P7B-003`, `P7C-003`) deploy durable multi-turn conversation persistence (`20261225000200_agent_conversations`, `9/9` matching LF checksums, `16/16` RLS tables enabled, production fail-closed storage), structured recommendation reconciliation & ordinal resolution, deterministic checkout/cancellation confirmation state machine (`ConfirmationVault` + atomic `saveTurn()`), real-MCP single-item quantity fast-path (`DEC-102`), cross-contact allergen guardrails (`DEC-103`), customer-facing `Asia/Kolkata` (`IST`) expiry formatting (`DEC-104`), and typed SSE streaming (`POST /api/agent/chat/stream`). All **9/9** owner registered-user browser checks passed (latest offline automated suite: **`398/398`** tests across **`22`** files; see [TESTING.md](docs/TESTING.md)). See [CONVERSATIONS_STREAMING.md](docs/CONVERSATIONS_STREAMING.md).
+
+## Feature Status
+
+*All orders and payments are simulated — no real money or deliveries occur.*
+
+| Area | Status | Notes |
+| --- | --- | --- |
+| Auth & Profile | Verified live | Registered cookie auth (Supabase) + isolated `POST /api/eval/token` bearers, supported-city dropdown + optional GPS, atomic `city`/`address` sync (`DEC-110`). |
+| Allergen / City / Budget Catalogue Search | Verified live | Unified `discovery` matching across restaurant/cuisine/dish/ID, strict diet/allergen/budget/ETA filtering, `50 km` serviceability, zero-result `filterDiagnostics` (`DEC-110`, `DEC-111`). |
+| Persistent Cart | Verified live | Single-restaurant cart, `add`/`set`/`remove`/`replace`/`clear`, optimistic `expectedVersion`, idempotency keys, interactive `CartPanel` controls. |
+| Preview-Gated Checkout & `/approve` | Verified live | Deterministic preview gate (`confirmationId` in server `ConfirmationVault`), in-chat & standalone `/approve` password reauth above INR `2,000` (`DEC-086`, `DEC-087`). |
+| Order Lifecycle & Live SSE Tracking | Verified live | Owner-scoped `GET /api/orders/:orderId/stream` with `Last-Event-ID` catch-up; live `PLACED → ACCEPTED → PREPARING` observed without reload, persisted as `DELIVERED`. |
+| Gemini-Powered Chat Agent (EN / Hinglish) | Verified live | Default `gemini-3.1-flash-lite` via Vercel AI SDK, grounded exclusively in MCP tool results, cross-contact allergen caveats (`DEC-103`), `maxRetries: 0` + `AI_RATE_LIMITED` (`DEC-112`). |
+| Persistent Multi-Turn Conversations | Verified live | RLS-protected PostgreSQL storage (`agent_conversations` / `agent_messages`), ordinal references, timeline-anchored recommendation cards. |
+| 8-Tool Remote MCP Server + Claude.ai | Verified live | All 8 exact tool names verified via MCP Inspector CLI & live Claude.ai custom connector (`cea497a`, `DEC-113`); cross-city `LOCATION_UNAVAILABLE` rejection verified. |
+| `CANCELLED` Happy Path | Verified in automated tests (known live limitation) | Accelerated ~1-min simulator transitions quickly from `ACCEPTED` to `PREPARING`, closing the live cancel window inside a two-turn external MCP chat; cutoff rejection verified live, `CANCELLED` transition covered by Vitest & Playwright/MCP lifecycle tests. |
+| Chat SSE Stability & Cross-Region Latency | Known limitation | Render (Oregon) ↔ Supabase (Frankfurt) adds ~1.7–4s per DB-touching call; long chat SSE streams can occasionally hit `net::ERR_CONNECTION_RESET` under latency/upstream stalls (mitigated with 12s `: keepalive` heartbeats, `DEC-112`). |
+
+## Test Logins & Access
+
+- **Web App (self-serve):** Open https://twiggy-genie-chi-teal.vercel.app/signup, register with email confirmation enabled via Supabase, sign in at `/login`, and save a supported city on `/profile`. **No shared password is published in this public repository** to prevent abuse of the live Gemini API quota and cross-user state pollution.
+- **Remote MCP (instant evaluator token):** Send `POST https://twiggy-genie-fwzy.onrender.com/api/eval/token` with `{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":300}` to mint an isolated `Authorization: Bearer` token scoped to a fresh profile. Never commit generated tokens.
+
+## AI Usage Log
+
+| Tool | Role During Development / Runtime | How Output Was Verified |
+| --- | --- | --- |
+| **Google Antigravity** | Coding, refactoring, invariant hardening, live browser & automated verification runs (51 decisions in [DECISION.md](docs/DECISION.md)) | `docs:check`, `typecheck`, `lint`, `format:check`, `398` tests across `22` files, Playwright E2E, diff review, secret scans |
+| **OpenAI Codex** | Earlier architecture, database, commerce, checkout, lifecycle, and MCP phases (62 decisions in [DECISION.md](docs/DECISION.md)) | `docs:check`, `typecheck`, `lint`, `format:check`, automated tests, hosted DB/RLS/runtime checks, diff review |
+| **Gemini** | Design review, prompt/README drafting, and debugging | Human review, `docs:check`, regression tests, live verification |
+| **Claude.ai** | Live external MCP interoperability testing (custom connector against `https://twiggy-genie-fwzy.onrender.com/mcp`) | End-to-end live check of search, cross-city rejection, cart, preview gate, placement, and cancellation cutoff |
+| **Gemini 3.1 Flash-Lite** | Runtime in-app conversational assistant model (tool selection & EN/Hindi/Hinglish replies via Vercel AI SDK) | Grounded strictly in MCP tool outputs, deterministic guardrails, `96.0%` pre-`31c4f53` M6 eval run, live browser checks |
