@@ -35,7 +35,7 @@ const messages = new Map(
     PROFILE_INCOMPLETE: "Complete your profile before adding items.",
     IDENTITY_UNAVAILABLE: "Please sign in again.",
     LOCATION_UNAVAILABLE:
-      "Requested city does not match the saved delivery city. Omit city to search the saved delivery city, or ask the user if they want to switch delivery cities on /profile.",
+      "Delivery location is unavailable for this request. Check your saved delivery address.",
     DELIVERY_LOCATION_UNSERVICEABLE:
       "Your saved delivery coordinates are outside the supported city service area. Update your profile address.",
     CART_ITEM_NOT_FOUND: "The item is absent from this cart.",
@@ -83,7 +83,10 @@ const details = new Map<string, z.ZodType>([
 export function toolFailure(error: unknown) {
   const known = error instanceof CartError || error instanceof SearchError;
   const code = known && messages.has(error.code) ? error.code : "INTERNAL_ERROR";
-  const message = messages.get(code) ?? "The operation could not be completed.";
+  const message =
+    error instanceof SearchError && code === "LOCATION_UNAVAILABLE"
+      ? "Requested city does not match the saved delivery city. Omit city to search the saved delivery city, or ask the user if they want to switch delivery cities on /profile."
+      : (messages.get(code) ?? "The operation could not be completed.");
   const safe = error instanceof CartError ? details.get(code)?.safeParse(error.details) : undefined;
   const info = { code, message, ...(safe?.success ? { details: safe.data } : {}) };
   return {

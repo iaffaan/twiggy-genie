@@ -440,6 +440,7 @@ export function reduceAgentStreamEvent(
       return {
         ...state,
         streaming: false,
+        activeTool: null,
         error: { code: event.code, message: event.message },
       };
     case "done":

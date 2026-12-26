@@ -124,6 +124,27 @@ export type ModelRunner = (params: {
   onTextDelta?: (delta: string) => void;
 }) => Promise<ModelRunnerResult>;
 
+export async function consumeModelFullStream(
+  fullStream: AsyncIterable<{ type: string; text?: string; error?: unknown }>,
+  onTextDelta?: (delta: string) => void,
+): Promise<{ text: string; ttftMs: number | null }> {
+  const start = performance.now();
+  let ttftMs: number | null = null;
+  let accumulated = "";
+  for await (const part of fullStream) {
+    if (part.type === "error") {
+      throw part.error instanceof Error ? part.error : new Error(String(part.error));
+    }
+    if (part.type === "text-delta" && part.text) {
+      if (ttftMs === null) ttftMs = Math.round(performance.now() - start);
+      accumulated += part.text;
+      onTextDelta?.(part.text);
+    }
+    // Explicitly ignore reasoning/thought-signature parts so private reasoning is never exposed.
+  }
+  return { text: accumulated, ttftMs };
+}
+
 const defaultModelRunner: ModelRunner = async ({
   model,
   apiKey,
@@ -138,26 +159,22 @@ const defaultModelRunner: ModelRunner = async ({
 }) => {
   const google = createGoogleGenerativeAI({ apiKey });
   const stopWhen = shouldStop ? [isStepCount(maxSteps), () => shouldStop()] : isStepCount(maxSteps);
+  // maxRetries: 0 prevents AI SDK default exponential backoff (maxRetries: 2) from silently
+  // burning the shared 60s turn budget on Gemini 429/5xx errors and masquerading as AGENT_TIMEOUT.
   if (stream) {
-    const start = performance.now();
-    let ttftMs: number | null = null;
-    let accumulated = "";
     const result = streamText({
       model: google(model),
       instructions,
       messages,
       tools,
       stopWhen,
+      maxRetries: 0,
       abortSignal,
     });
-    for await (const part of result.fullStream) {
-      if (part.type === "text-delta" && part.text) {
-        if (ttftMs === null) ttftMs = Math.round(performance.now() - start);
-        accumulated += part.text;
-        onTextDelta?.(part.text);
-      }
-      // Explicitly ignore reasoning/thought-signature parts so private reasoning is never exposed.
-    }
+    const { text: accumulated, ttftMs } = await consumeModelFullStream(
+      result.fullStream,
+      onTextDelta,
+    );
     const [usage, steps] = await Promise.all([result.totalUsage, result.steps]);
     return {
       text: accumulated,
@@ -176,6 +193,7 @@ const defaultModelRunner: ModelRunner = async ({
     messages,
     tools,
     stopWhen,
+    maxRetries: 0,
     abortSignal,
   });
   return {
@@ -315,6 +333,83 @@ function formatTerminalBusinessReply(
 
 function logTurnMetrics(payload: Record<string, unknown>) {
   console.info(JSON.stringify({ event: "agent_turn", ...payload }));
+}
+
+function sanitizeErrorSnippet(raw: string): string {
+  return redactSensitiveText(raw)
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[EMAIL_REDACTED]")
+    .replace(/key=[A-Za-z0-9._-]+/gi, "key=[REDACTED]")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 180);
+}
+
+export function classifyProviderError(error: unknown): {
+  errorName: string;
+  httpStatus: number | null;
+  providerCode: string | null;
+  errorMessage: string;
+  isRateLimited: boolean;
+} {
+  let errorName = "UnknownError";
+  let httpStatus: number | null = null;
+  let providerCode: string | null = null;
+  let rawMessage = "";
+
+  const candidates: unknown[] = [];
+  if (error !== null && error !== undefined) candidates.push(error);
+  if (error && typeof error === "object") {
+    const rec = error as Record<string, unknown>;
+    if (typeof rec.name === "string" && rec.name.trim()) errorName = rec.name.trim().slice(0, 64);
+    if (typeof rec.message === "string") rawMessage = rec.message;
+    if (rec.cause && typeof rec.cause === "object") candidates.push(rec.cause);
+    if (rec.data && typeof rec.data === "object") candidates.push(rec.data);
+  } else if (typeof error === "string") {
+    rawMessage = error;
+  }
+
+  for (const cand of candidates) {
+    if (!cand || typeof cand !== "object") continue;
+    const rec = cand as Record<string, unknown>;
+    if (httpStatus === null) {
+      const s = rec.statusCode ?? rec.status;
+      if (typeof s === "number" && Number.isInteger(s) && s >= 100 && s <= 599) {
+        httpStatus = s;
+      }
+    }
+    if (providerCode === null) {
+      const nestedErr =
+        rec.error && typeof rec.error === "object" ? (rec.error as Record<string, unknown>) : null;
+      const code = nestedErr?.status ?? nestedErr?.code ?? rec.code;
+      if (typeof code === "string" && /^[A-Z][A-Z0-9_]{1,48}$/.test(code.trim())) {
+        providerCode = code.trim();
+      }
+    }
+    if (!providerCode && typeof rec.responseBody === "string") {
+      try {
+        const parsed = JSON.parse(rec.responseBody) as {
+          error?: { status?: unknown; code?: unknown };
+        };
+        const st = parsed?.error?.status;
+        if (typeof st === "string" && /^[A-Z][A-Z0-9_]{1,48}$/.test(st)) {
+          providerCode = st;
+        }
+        if (httpStatus === null && typeof parsed?.error?.code === "number") {
+          httpStatus = parsed.error.code;
+        }
+      } catch {
+        // Ignore non-JSON response bodies.
+      }
+    }
+  }
+
+  const errorMessage = sanitizeErrorSnippet(rawMessage || "Provider call failed");
+  const isRateLimited =
+    httpStatus === 429 ||
+    providerCode === "RESOURCE_EXHAUSTED" ||
+    /\bRESOURCE_EXHAUSTED\b|\b429\b|rate[ -]?limit|quota exceeded/i.test(rawMessage);
+
+  return { errorName, httpStatus, providerCode, errorMessage, isRateLimited };
 }
 
 function clonePendingCheckoutFromPreview(
@@ -1445,13 +1540,23 @@ export function createAgentService(
         }
         if (loadProfile) {
           let profileTimer: NodeJS.Timeout | undefined;
+          let profileTimedOut = false;
           try {
             const loaded = await Promise.race([
               loadProfile(user),
               new Promise<null>((resolve) => {
-                profileTimer = setTimeout(() => resolve(null), 2000);
+                profileTimer = setTimeout(() => {
+                  profileTimedOut = true;
+                  resolve(null);
+                }, 2000);
+                profileTimer.unref?.();
               }),
             ]);
+            if (profileTimedOut) {
+              console.warn(
+                JSON.stringify({ event: "agent_profile_load_timeout", timeoutMs: 2000 }),
+              );
+            }
             if (loaded && typeof loaded !== "string") {
               userParts.push(
                 loaded.city
@@ -1567,18 +1672,26 @@ export function createAgentService(
               " The cart change outcome could not be confirmed. Please check your cart before retrying.";
           }
         }
-        logTurnMetrics({
-          status: "error",
-          code:
-            error instanceof AgentServiceError || error instanceof McpClientError
-              ? error.code
+        const diag = classifyProviderError(error);
+        const resolvedCode =
+          error instanceof AgentServiceError || error instanceof McpClientError
+            ? error.code
+            : diag.isRateLimited && !signal?.aborted
+              ? "AI_RATE_LIMITED"
               : timedOutOrCancelled
                 ? signal?.aborted
                   ? "CANCELLED"
                   : "AGENT_TIMEOUT"
-                : "AI_PROVIDER_ERROR",
+                : "AI_PROVIDER_ERROR";
+        logTurnMetrics({
+          status: "error",
+          code: resolvedCode,
           stream,
           mutatingOutcomeUncertain,
+          errorName: diag.errorName,
+          ...(diag.httpStatus !== null ? { httpStatus: diag.httpStatus } : {}),
+          ...(diag.providerCode !== null ? { providerCode: diag.providerCode } : {}),
+          errorMessage: diag.errorMessage,
           tools: toolCalls.map(
             (t) => `${t.tool}:${t.status}${t.errorCode ? `:${t.errorCode}` : ""}`,
           ),
@@ -1596,6 +1709,14 @@ export function createAgentService(
             error.status,
             error.code,
             `${error.message}${reconciliationNote}`,
+          );
+        }
+        if (diag.isRateLimited && !signal?.aborted) {
+          throw new AgentServiceError(
+            429,
+            "AI_RATE_LIMITED",
+            "The AI assistant is temporarily rate limited. Please wait a few seconds and try again." +
+              reconciliationNote,
           );
         }
         if (controller.signal.aborted) {

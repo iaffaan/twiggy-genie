@@ -10,17 +10,24 @@ import {
   type Identity,
   type Profile,
 } from "@twiggy/shared";
-import { catalogue, type Candidate } from "@twiggy/commerce";
+import { CartError, SearchError, catalogue, type Candidate } from "@twiggy/commerce";
 import { createApp } from "../apps/server/src/app.js";
 import { parseEnv } from "../apps/server/src/config/env.js";
 import { digest, newToken, usable } from "../apps/server/src/auth/tokens.js";
 import type { Services } from "../apps/server/src/auth/routes.js";
 import { searchInput, searchOutput } from "../apps/server/src/mcp/schemas.js";
+import { toolFailure } from "../apps/server/src/mcp/results.js";
 import { commerceTools } from "../apps/server/src/mcp/tools.js";
 import { GENIE_SYSTEM_INSTRUCTIONS } from "../apps/server/src/agent/prompt.js";
 import { readAgentConfig } from "../apps/server/src/agent/config.js";
 import { createMemoryConversationStore } from "../apps/server/src/agent/conversations.js";
-import { createAgentService, type ModelRunner } from "../apps/server/src/agent/service.js";
+import {
+  AgentServiceError,
+  classifyProviderError,
+  consumeModelFullStream,
+  createAgentService,
+  type ModelRunner,
+} from "../apps/server/src/agent/service.js";
 
 const puneFixtures: Candidate[] = [
   {
@@ -477,5 +484,163 @@ describe("Invariant 3 · search_restaurants optional city, LOCATION_UNAVAILABLE 
     });
     expect(capturedMessages[1]).toContain("city=Pune");
     expect(capturedMessages[1]).not.toContain("city=Mumbai");
+  });
+});
+
+describe("Invariant 4 · Provider error classification, stream errors & LOCATION_UNAVAILABLE scoping", () => {
+  it("classifies 429 / RESOURCE_EXHAUSTED as AI_RATE_LIMITED (429) and logs sanitized non-PII diagnostics", async () => {
+    const syntheticApiKey = "AIza" + "1234567890abcdefghijklmnop";
+    const providerErr = Object.assign(
+      new Error(
+        `Request failed for user@example.com with Bearer secret_tok_999 and key=${syntheticApiKey} RESOURCE_EXHAUSTED ${"x".repeat(220)}`,
+      ),
+      {
+        name: "APICallError",
+        statusCode: 429,
+        responseBody: JSON.stringify({ error: { code: 429, status: "RESOURCE_EXHAUSTED" } }),
+      },
+    );
+
+    const classified = classifyProviderError(providerErr);
+    expect(classified.isRateLimited).toBe(true);
+    expect(classified.errorName).toBe("APICallError");
+    expect(classified.httpStatus).toBe(429);
+    expect(classified.providerCode).toBe("RESOURCE_EXHAUSTED");
+    expect(classified.errorMessage).not.toContain(syntheticApiKey);
+    expect(classified.errorMessage).not.toContain("secret_tok_999");
+    expect(classified.errorMessage).not.toContain("user@example.com");
+    expect(classified.errorMessage.length).toBeLessThanOrEqual(180);
+
+    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
+    try {
+      const user: Identity = { id: randomUUID(), kind: "evaluation" };
+      const service = createAgentService(
+        readAgentConfig({ GOOGLE_GENERATIVE_AI_API_KEY: "test-key" }, 4000),
+        {
+          conversations: createMemoryConversationStore(),
+          connectMcp: async () => ({
+            protocolVersion: "2025-11-25",
+            tools: [],
+            callTool: async () => ({
+              ok: true,
+              text: "",
+              structuredContent: null,
+              errorCode: null,
+              errorMessage: null,
+              details: null,
+              durationMs: 0,
+            }),
+            close: async () => {},
+          }),
+          runModel: async () => {
+            throw providerErr;
+          },
+        },
+      );
+      await expect(
+        service.chat({
+          user,
+          evaluationBearer: newToken(),
+          request: { message: "brownie milegi?", history: [] },
+        }),
+      ).rejects.toMatchObject<Partial<AgentServiceError>>({
+        status: 429,
+        code: "AI_RATE_LIMITED",
+      });
+
+      const logged = infoSpy.mock.calls
+        .map(([line]) => JSON.parse(String(line)) as Record<string, unknown>)
+        .find((entry) => entry.event === "agent_turn" && entry.status === "error");
+      expect(logged).toBeDefined();
+      expect(logged?.code).toBe("AI_RATE_LIMITED");
+      expect(logged?.errorName).toBe("APICallError");
+      expect(logged?.httpStatus).toBe(429);
+      expect(logged?.providerCode).toBe("RESOURCE_EXHAUSTED");
+      expect(String(logged?.errorMessage ?? "")).not.toContain(syntheticApiKey);
+      expect(String(logged?.errorMessage ?? "")).not.toContain("secret_tok_999");
+      expect(String(logged?.errorMessage ?? "")).not.toContain("user@example.com");
+    } finally {
+      infoSpy.mockRestore();
+    }
+  });
+
+  it("throws on part.type === 'error' inside consumeModelFullStream instead of dropping it silently", async () => {
+    const deltas: string[] = [];
+    async function* fakeStream() {
+      yield { type: "text-delta", text: "Checking " };
+      yield { type: "error", error: new Error("RESOURCE_EXHAUSTED stream error") };
+    }
+    await expect(consumeModelFullStream(fakeStream(), (d) => deltas.push(d))).rejects.toThrow(
+      "RESOURCE_EXHAUSTED stream error",
+    );
+    expect(deltas).toEqual(["Checking "]);
+  });
+
+  it("scopes LOCATION_UNAVAILABLE wording strictly to SearchError while keeping address wording for CartError", () => {
+    const searchFailure = toolFailure(new SearchError(422, "LOCATION_UNAVAILABLE", "mismatch"));
+    const searchInfo = JSON.parse(searchFailure.content[1]!.text) as {
+      code: string;
+      message: string;
+    };
+    expect(searchInfo.code).toBe("LOCATION_UNAVAILABLE");
+    expect(searchInfo.message).toContain("Omit city to search the saved delivery city");
+    expect(searchInfo.message).toContain("/profile");
+
+    const cartFailure = toolFailure(new CartError(422, "LOCATION_UNAVAILABLE", "out of range"));
+    const cartInfo = JSON.parse(cartFailure.content[1]!.text) as {
+      code: string;
+      message: string;
+    };
+    expect(cartInfo.code).toBe("LOCATION_UNAVAILABLE");
+    expect(cartInfo.message).not.toContain("Omit city");
+    expect(cartInfo.message).toContain("saved delivery address");
+  });
+
+  it("logs a non-PII warning when the 2000ms loadProfile fail-open timeout trips", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const user: Identity = { id: randomUUID(), kind: "evaluation" };
+      const service = createAgentService(
+        readAgentConfig({ GOOGLE_GENERATIVE_AI_API_KEY: "test-key" }, 4000),
+        {
+          conversations: createMemoryConversationStore(),
+          loadProfile: () => new Promise(() => {}),
+          connectMcp: async () => ({
+            protocolVersion: "2025-11-25",
+            tools: [],
+            callTool: async () => ({
+              ok: true,
+              text: "",
+              structuredContent: null,
+              errorCode: null,
+              errorMessage: null,
+              details: null,
+              durationMs: 0,
+            }),
+            close: async () => {},
+          }),
+          runModel: async () => ({
+            text: "Fallback ok",
+            stepsCount: 1,
+            ttftMs: null,
+            usage: { inputTokens: 5, outputTokens: 2, totalTokens: 7 },
+          }),
+        },
+      );
+      const res = await service.chat({
+        user,
+        evaluationBearer: newToken(),
+        request: { message: "hi", history: [] },
+      });
+      expect(res.reply).toBe("Fallback ok");
+      expect(
+        warnSpy.mock.calls.some(([line]) => {
+          const obj = JSON.parse(String(line)) as Record<string, unknown>;
+          return obj.event === "agent_profile_load_timeout" && obj.timeoutMs === 2000;
+        }),
+      ).toBe(true);
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 });

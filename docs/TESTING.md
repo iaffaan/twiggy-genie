@@ -988,3 +988,14 @@ Command: `node --import tsx scripts/verify-agent.mjs 46172` with real `GOOGLE_GE
   - `search_restaurants` handler with mismatched `city: "Mumbai"` on a `Pune` profile rejects with `LOCATION_UNAVAILABLE`, returns actionable omit-city / `/profile` guidance (never `"Check your delivery city."`), and logs strictly non-PII `{ event: "mcp_tool_error", toolName: "search_restaurants", errorCode: "LOCATION_UNAVAILABLE", hasExplicitCityArg: true }`.
   - `createAgentService` with `loadProfile` injects fresh `city=Mumbai` on turn 1 and `city=Pune` on turn 2 in the same conversation (zero stale cache), and `GENIE_SYSTEM_INSTRUCTIONS` includes the explicit `OMIT the city parameter` and `LOCATION_UNAVAILABLE` recovery rules.
 - **Automated verification:** `docs:check` (`27` docs / `111` decisions), `typecheck`, `lint` (`0` warnings), `format:check`, and `npm.cmd test` (**`22` Vitest files / `392` tests passed**), followed by all 5 workspace builds. Zero DB migrations, zero RLS changes, zero catalogue edits, zero live orders, zero Gemini quota consumed.
+
+### Stream resilience, error observability & `LOCATION_UNAVAILABLE` scoping (`DEC-112`) · Google Antigravity · 2026-12-27
+
+- **New regression tests (`tests/invariants.test.ts` + `tests/web-phase8a.test.ts`):**
+  - `classifyProviderError()` + `createAgentService`: HTTP `429` / `RESOURCE_EXHAUSTED` maps to `AgentServiceError(429, "AI_RATE_LIMITED")`, and `logTurnMetrics` records `errorName`, `httpStatus`, `providerCode`, and redacted/truncated `errorMessage` (`<= 180` chars, zero fake keys/bearer tokens/emails).
+  - `consumeModelFullStream()`: throws on `part.type === "error"` instead of silently dropping it.
+  - `toolFailure()` scoping: `SearchError("LOCATION_UNAVAILABLE")` returns the city-mismatch omit-`city` message; `CartError("LOCATION_UNAVAILABLE")` returns the delivery-address message (without `"Omit city"`).
+  - `loadProfile` `2000ms` fail-open timeout emits non-PII `{ event: "agent_profile_load_timeout", timeoutMs: 2000 }`.
+  - `reduceAgentStreamEvent()`: clears `activeTool` (`PROCESSING…`) to `null` on `error` event.
+  - `consumeSseBuffer()`: ignores `: keepalive\n\n` SSE comment heartbeats with `invalidFrames === 0`.
+- **Automated verification:** `typecheck`, `lint` (`0` warnings), `format:check`, `npm.cmd test` (**`22` Vitest files / `397` tests passed**), and all 5 workspace builds (`@twiggy/shared`, `@twiggy/database`, `@twiggy/commerce`, `@twiggy/server`, `@twiggy/web`). Zero DB migrations, zero RLS changes, zero catalogue edits, zero live orders, zero Gemini quota consumed.

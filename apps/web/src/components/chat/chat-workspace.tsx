@@ -427,6 +427,7 @@ export function ChatWorkspace() {
               setLastTimings(turnState.timings);
             }
             if (event.type === "error" && turnState.error) {
+              setActiveTool(null);
               setStreamError({
                 message: `${turnState.error.message} No automatic retry was sent.`,
                 retryMessage: text,
@@ -449,6 +450,7 @@ export function ChatWorkspace() {
 
         // Stream closed cleanly without `done` or `error` -> treat as interrupted safely.
         if (!result.sawDone && !result.sawError && !controller.signal.aborted) {
+          setActiveTool(null);
           setStreamError({
             message:
               "The response stream ended unexpectedly. No automatic retry was sent—refresh your cart before retrying.",
@@ -523,6 +525,7 @@ export function ChatWorkspace() {
         setActiveTool(null);
       } finally {
         abortRef.current = null;
+        setActiveTool((prev) => (prev?.status === "running" ? null : prev));
         setStreaming(false);
         composerRef.current?.focus();
       }

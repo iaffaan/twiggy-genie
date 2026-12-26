@@ -193,6 +193,14 @@ export function agentRoutes(
       res.write(`data: ${JSON.stringify(event)}\n\n`);
     };
 
+    // Emit periodic SSE comment heartbeats so intermediate proxies (Vercel/Render/HTTP2)
+    // do not drop idle streams while waiting on MCP or Gemini.
+    const heartbeatTimer = setInterval(() => {
+      if (res.destroyed || res.writableEnded) return;
+      res.write(": keepalive\n\n");
+    }, 12000);
+    heartbeatTimer.unref?.();
+
     try {
       await agentService.chatStream(
         {
@@ -216,6 +224,7 @@ export function agentRoutes(
         }
       }
     } finally {
+      clearInterval(heartbeatTimer);
       res.off("close", stop);
       controller.abort();
       if (!res.destroyed && !res.writableEnded) res.end();

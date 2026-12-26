@@ -994,3 +994,14 @@ flowchart TD
 | --- | --- | --- | --- | --- |
 | `apps/server/src/mcp/tools.ts` `search_restaurants` handler | Optional `searchInput` (`city` omitted unless user names one) | `searchOutput` using saved `profile.city` | Logs non-PII `{ event: "mcp_tool_error", toolName, errorCode, hasExplicitCityArg }` only on `LOCATION_UNAVAILABLE` | `LOCATION_UNAVAILABLE` with actionable omit-city / `/profile` guidance (`results.ts`) |
 | `apps/server/src/agent/service.ts` `createAgentService` (`loadProfile`) | Optional `loadProfile(user)` wired in `app.ts` to `(services?.repo ?? store).profile(user)` | Injects fresh non-sensitive `[Saved delivery profile ... city=<city>]` line into turn context (`2000ms` fail-open timeout) | Fresh read per turn; zero stale city cache; zero address/coordinate exposure | Fail-open — MCP tools remain authoritative |
+
+### Stream resilience, error observability & `LOCATION_UNAVAILABLE` scoping (`DEC-112`) · Google Antigravity (Gemini Helium, High) · 2026-12-27
+
+- Files modified — `apps/server/src/agent/{service,routes}.ts`, `apps/server/src/mcp/results.ts`, `apps/web/src/lib/agent-stream.ts`, `apps/web/src/components/chat/chat-workspace.tsx`, `tests/{invariants,web-phase8a}.test.ts`, `docs/{DECISION,FLOW,TESTING,CHANGELOG,HANDOFF}.md`, `README.md`.
+- Decisions — `DEC-112`.
+
+| File and function | Purpose and inputs | Returns | Storage and side effects | Errors |
+| --- | --- | --- | --- | --- |
+| `apps/server/src/agent/service.ts` `consumeModelFullStream`, `classifyProviderError` | AI SDK `fullStream` iterator / thrown provider error | Accumulated text + `ttftMs` / sanitized `{ errorName, httpStatus, providerCode, errorMessage, isRateLimited }` | Logs sanitized non-PII diagnostics in `logTurnMetrics`; `maxRetries: 0` avoids hidden 60s backoff; `loadProfile` logs `agent_profile_load_timeout` at `2000ms` | Rethrows `part.type === "error"`; maps `429`/`RESOURCE_EXHAUSTED` → `429 AI_RATE_LIMITED` |
+| `apps/server/src/agent/routes.ts` `POST /api/agent/chat/stream` | Authenticated streaming turn | SSE events + `: keepalive\n\n` every `12000ms` | Cleans up heartbeat interval on completion/disconnect (`finally`) | Client `consumeSseBuffer` ignores comment frames (`invalidFrames === 0`) |
+| `apps/web/src/lib/agent-stream.ts` & `apps/web/src/components/chat/chat-workspace.tsx` | SSE `error` / premature close / `finally` | Clears `activeTool` (`PROCESSING…`) and sets `streaming: false` | Never auto-retries turns or mutations | Visible recovery banner without stuck status pill |

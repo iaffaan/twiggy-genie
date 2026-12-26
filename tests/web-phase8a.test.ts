@@ -222,18 +222,36 @@ describe("Phase 8A · Incremental SSE parser, reducer & rank consistency", () =>
     expect(state.completedReply).toBe("Hello bhai! Final grounded reply.");
   });
 
-  it("transitions to visible error state on SSE error event without hanging", () => {
+  it("transitions to visible error state on SSE error event without hanging and clears activeTool", () => {
     let state = createInitialStreamTurnState();
+    state = reduceAgentStreamEvent(state, {
+      type: "tool_started",
+      tool: "search_restaurants",
+      label: "Searching restaurants…",
+    });
+    expect(state.activeTool?.status).toBe("running");
+
     state = reduceAgentStreamEvent(state, {
       type: "error",
       code: "AGENT_TIMEOUT",
       message: "The assistant timed out.",
     });
     expect(state.streaming).toBe(false);
+    expect(state.activeTool).toBeNull();
     expect(state.error).toEqual({
       code: "AGENT_TIMEOUT",
       message: "The assistant timed out.",
     });
+  });
+
+  it("ignores SSE keepalive comment frames without counting them as invalid frames", () => {
+    const parsed = consumeSseBuffer(
+      "",
+      ': keepalive\n\n: keepalive\n\ndata: {"type":"text_delta","delta":"Hi"}\n\n',
+    );
+    expect(parsed.invalidFrames).toBe(0);
+    expect(parsed.rest).toBe("");
+    expect(parsed.events).toEqual([{ type: "text_delta", delta: "Hi" }]);
   });
 });
 
