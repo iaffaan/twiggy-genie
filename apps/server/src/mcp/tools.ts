@@ -184,12 +184,16 @@ export function commerceTools(
                 ? items
                     .map(
                       (r) =>
+                        r.name +
+                        " (" +
                         r.id +
-                        " • " +
+                        ") • " +
                         r.matchingDishes +
                         " matches • " +
+                        r.representative.name +
+                        " (" +
                         r.representative.id +
-                        " INR " +
+                        ") INR " +
                         r.cheapestTotal +
                         " • " +
                         r.representative.etaMinutes +

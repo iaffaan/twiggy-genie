@@ -2241,3 +2241,23 @@ Append every meaningful technology, library choice or installation, algorithm, a
 - Affected files — `apps/server/src/agent/{service,routes}.ts`, `apps/server/src/mcp/results.ts`, `apps/web/src/lib/agent-stream.ts`, `apps/web/src/components/chat/chat-workspace.tsx`, `tests/{invariants,web-phase8a}.test.ts`, `README.md`
 - Verification method — `docs:check`, `typecheck`, `lint`, `format:check`, `npm.cmd test`, and all 5 workspace builds.
 - Related decisions — DEC-094, DEC-102, DEC-111
+
+## DEC-113 · Include `confirmationId` in `preview_order` `content[0].text` for external MCP interoperability
+
+- Decision ID — DEC-113
+- Date — 2026-12-27
+- Agent — Google Antigravity (Model: Gemini Helium, Reasoning effort: High)
+- Development phase — Post-Phase 10 MCP interoperability fix
+- Status — Accepted
+- Problem — External MCP clients such as Claude.ai surface only `content[0].text` to the model and drop `structuredContent`, preventing the model from chaining `preview_order` → `place_order` because `confirmationId` existed solely in `structuredContent`.
+- Context — Zero schema, migration, RLS, or security-policy changes are permitted. The built-in web agent (`apps/server/src/agent/service.ts`) already reads `structuredContent` exclusively (replacing `confirmationId` with `[HELD_SERVER_SIDE]` via `sanitizeToolOutputForModel()`), hashes it into `ConfirmationVault`, and never copies raw MCP `content[0].text` into logs, `logTurnMetrics`, SSE `tool_completed` summaries, or user-facing chat replies.
+- Selected approach — Keep `structuredContent` (`previewOutput.parse(...)`) completely unchanged, and append one explicit line to `preview_order`'s `content[0].text`: `confirmationId: ${confirmationId} (use only when calling place_order after explicit user consent; never repeat in user-facing text or logs)`. Update prose descriptions on `preview_order` (`apps/server/src/mcp/checkout.ts`) and `placeInput.confirmationId` (`apps/server/src/mcp/schemas.ts`) to clarify valid tool-chaining while forbidding repetition in user-facing replies or logs. Also include already-sanitized `restaurant.name` / dish `name` alongside IDs in `preview_order` and `search_restaurants` text summaries.
+- Alternatives considered — Making `confirmationId` optional on `place_order` (rejected — weakens deterministic preview binding); changing `outputSchema` (rejected — breaks MCP contract).
+- Why this approach was selected — Restores Claude.ai and text-only MCP client interoperability with zero schema/DB changes while preserving ownership checks, cart-version checks, preview expiry, `idempotencyKey`, and `HIGH_VALUE_APPROVAL_REQUIRED` (> INR 2,000) intact.
+- Why other approaches were rejected — Dropping `confirmationId` would weaken checkout safety.
+- Advantages — Full end-to-end `preview_order` → `place_order` interoperability in Claude.ai and other text-only MCP clients; human-readable names alongside IDs in MCP text output.
+- Disadvantages — External MCP clients that expose raw tool text to end users rely on the appended instruction and client policy not to repeat `confirmationId` verbatim.
+- Trade-offs and security implications — Built-in web agent never exposes `confirmationId` in model context, logs, SSE events, DB context, or user replies (`tests/agent-phase7bc.test.ts` + `tests/invariants.test.ts`). `scripts/verify-mcp-checkout.mjs:48` still retains the legacy `!r.content.includes(p.confirmationId)` check (noted for future update).
+- Affected files — `apps/server/src/mcp/{checkout,schemas,tools}.ts`, `tests/{mcp-checkout,invariants}.test.ts`, `docs/{DECISION,CHANGELOG,HANDOFF,TESTING}.md`
+- Verification method — `docs:check`, `typecheck`, `lint`, `format:check`, `npm.cmd test`, and `@twiggy/server` / workspace builds.
+- Related decisions — DEC-078, DEC-094, DEC-112

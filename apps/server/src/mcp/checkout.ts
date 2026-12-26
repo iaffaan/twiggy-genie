@@ -52,7 +52,7 @@ export function checkoutTools(orders = checkout()): RegisterTools {
       "preview_order",
       {
         description:
-          "Review the current cart in INR. Replaces previous pending previews. Present all terms and warnings and wait for explicit user confirmation. Never places or approves an order. Keep confirmationId private.",
+          "Review the current cart in INR. Replaces previous pending previews. Present all terms and warnings and wait for explicit user confirmation. Never places or approves an order. Pass confirmationId from the preview only to place_order after explicit user consent; never repeat it in user-facing replies or logs.",
         inputSchema: previewInput,
         outputSchema: previewOutput,
         annotations: { ...write, idempotentHint: false },
@@ -85,13 +85,15 @@ export function checkoutTools(orders = checkout()): RegisterTools {
           return toolResult(
             data,
             [
-              `Cart v${cartVersion} • ${data.restaurant.id} • ${data.delivery.city}${data.delivery.simulated ? " (simulated)" : ""}`,
+              `Cart v${cartVersion} • ${data.restaurant.name} (${data.restaurant.id}) • ${data.delivery.city}${data.delivery.simulated ? " (simulated)" : ""}`,
               ...data.items.map(
-                (i) => `${i.dishId} × ${i.quantity} at INR ${i.unitPrice} = INR ${i.subtotal}`,
+                (i) =>
+                  `${i.name} (${i.dishId}) × ${i.quantity} at INR ${i.unitPrice} = INR ${i.subtotal}`,
               ),
               `INR ${data.subtotal} + delivery ${data.deliveryFee} = INR ${data.total} • ETA ${data.etaMinutes} min`,
               ...data.warnings.map((w) => w.code),
               `Expires ${expiresAt}. ${confirmationInstructions}`,
+              `confirmationId: ${confirmationId} (use only when calling place_order after explicit user consent; never repeat in user-facing text or logs)`,
             ].join("\n"),
           );
         }),

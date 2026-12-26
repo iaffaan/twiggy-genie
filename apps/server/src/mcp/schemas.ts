@@ -107,7 +107,7 @@ export const previewInput = z.strictObject(
 export const placeInput = z.strictObject(
   {
     confirmationId: placementInput.shape.confirmationId.describe(
-      "Private ID from the latest approved preview. Keep out of text and logs.",
+      "Required confirmation token from the latest approved preview_order result (also included in preview_order content[0].text for tool-chaining clients). Pass only to place_order after explicit user consent; never repeat in user-facing replies or logs.",
     ),
     idempotencyKey: idempotencyKeySchema
       .optional()

@@ -643,4 +643,91 @@ describe("Invariant 4 · Provider error classification, stream errors & LOCATION
       warnSpy.mockRestore();
     }
   });
+
+  it("keeps preview_order confirmationId out of agent logs, SSE events, summaries, and model tool results even when present in MCP text", async () => {
+    const rawConf = "C".repeat(43);
+    const events: unknown[] = [];
+    let toolReturnToModel: unknown = null;
+    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
+    try {
+      const user: Identity = { id: randomUUID(), kind: "evaluation" };
+      const service = createAgentService(
+        readAgentConfig({ GOOGLE_GENERATIVE_AI_API_KEY: "test-key" }, 4000),
+        {
+          conversations: createMemoryConversationStore(),
+          connectMcp: async () => ({
+            protocolVersion: "2025-11-25",
+            tools: [
+              {
+                name: "preview_order",
+                description: "Preview order",
+                inputSchema: { type: "object", properties: {} },
+                outputSchema: { type: "object", properties: {} },
+              },
+            ],
+            callTool: async () => ({
+              ok: true,
+              text: `Cart v1 • Chaat Point 23 (R023)\nconfirmationId: ${rawConf} (use only when calling place_order after explicit user consent; never repeat in user-facing text or logs)`,
+              structuredContent: {
+                confirmationId: rawConf,
+                cartVersion: 1,
+                restaurant: { id: "R023", name: "Chaat Point 23" },
+                items: [
+                  {
+                    dishId: "D0564",
+                    name: "Chocolate Brownie (Special)",
+                    quantity: 1,
+                    unitPrice: 100,
+                    subtotal: 100,
+                  },
+                ],
+                subtotal: 100,
+                deliveryFee: 0,
+                total: 100,
+                etaMinutes: 31,
+                expiresAt: new Date(Date.now() + 300000).toISOString(),
+                requiresConfirmation: true,
+                requiresHighValueApproval: false,
+                warnings: [],
+              },
+              errorCode: null,
+              errorMessage: null,
+              details: null,
+              durationMs: 12,
+            }),
+            close: async () => {},
+          }),
+          runModel: async ({ tools }) => {
+            const exec = (
+              tools.preview_order as unknown as {
+                execute: (args: Record<string, unknown>, opts: unknown) => Promise<unknown>;
+              }
+            ).execute;
+            toolReturnToModel = await exec({}, {});
+            return {
+              text: "Preview ready for INR 100. Reply yes to confirm.",
+              stepsCount: 1,
+              ttftMs: 5,
+              usage: { inputTokens: 10, outputTokens: 8, totalTokens: 18 },
+            };
+          },
+        },
+      );
+
+      const res = await service.chatStream(
+        {
+          user,
+          evaluationBearer: newToken(),
+          request: { message: "order kar do", history: [] },
+        },
+        (evt) => events.push(evt),
+      );
+      expect(JSON.stringify(res)).not.toContain(rawConf);
+      expect(JSON.stringify(events)).not.toContain(rawConf);
+      expect(JSON.stringify(toolReturnToModel)).not.toContain(rawConf);
+      expect(JSON.stringify(infoSpy.mock.calls)).not.toContain(rawConf);
+    } finally {
+      infoSpy.mockRestore();
+    }
+  });
 });

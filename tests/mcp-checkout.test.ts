@@ -53,9 +53,15 @@ async function setup(mode: "legacy" | "auto" = "auto") {
     const r = await call("preview_order", args);
     expect(r.isError).toBeFalsy();
     const data = previewOutput.parse(r.structuredContent);
-    const { structuredContent, ...publicResult } = r;
+    const { structuredContent } = r;
     expect(structuredContent).toBeDefined();
-    expect(JSON.stringify(publicResult).includes(data.confirmationId)).toBe(false);
+    expect(r.content[0]?.type).toBe("text");
+    if (r.content[0]?.type === "text") {
+      expect(r.content[0].text).toContain(
+        `confirmationId: ${data.confirmationId} (use only when calling place_order after explicit user consent; never repeat in user-facing text or logs)`,
+      );
+      expect(r.content[0].text).toContain(`${data.restaurant.name} (${data.restaurant.id})`);
+    }
     expect(JSON.stringify(f.db).includes(data.confirmationId)).toBe(false);
     expect(JSON.stringify(r.content)).toContain(data.confirmationInstructions);
     return data;
