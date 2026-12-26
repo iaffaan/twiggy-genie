@@ -152,6 +152,12 @@ export const restaurantsSchema = z.strictObject({
   items: z.array(restaurantSchema),
   pagination: paginationSchema,
 });
+export const filterDiagnosticsSchema = z.strictObject({
+  existedInCity: z.boolean(),
+  filteredDishCount: money,
+  blockedBy: z.record(z.string(), money),
+});
+export type FilterDiagnostics = z.infer<typeof filterDiagnosticsSchema>;
 export const discoveryResponseSchema = restaurantsSchema.extend({
   items: z.array(
     restaurantSchema.extend({
@@ -169,6 +175,7 @@ export const discoveryResponseSchema = restaurantsSchema.extend({
       }),
     }),
   ),
+  filterDiagnostics: filterDiagnosticsSchema.optional(),
 });
 export const dishesSchema = z.strictObject({
   items: z.array(dishSchema),

@@ -2,6 +2,10 @@
 
 ## Current checkpoint
 
+Post-Phase 10 Invariant Hardening (parent commit `641dedc` on `main`, follows `P10-002`) / Google Antigravity (Gemini Helium, High) / 2026-12-26. Implements `DEC-110`: (1) unified `discovery` free-text `q` matching across restaurant name, cuisine, restaurant ID, dish name, and dish ID (keeping `restaurants`/`cuisines` strictly scoped) plus aggregate-only zero-result `filterDiagnostics` surfaced via MCP and Genie Rule `3`, and (2) atomic server-side profile city + delivery location invariant inside `pg_advisory_xact_lock` (in-tx `unserviceable` check → `422 DELIVERY_LOCATION_UNSERVICEABLE`, rejecting non-simulated city mismatch, and syncing `address = location(fields.city)` for `evaluation`, missing, or `simulated` addresses). Verified via all 5 workspace builds, `typecheck`, `lint`, `format:check`, `docs:check`, and `npm.cmd test` (**`22` files / `389` tests**, incl. `tests/invariants.test.ts`). Zero DB migrations, zero RLS changes, zero catalogue edits, zero live orders, zero Gemini quota consumed.
+
+### Previous checkpoint (`P10-002`)
+
 P10-002 (Phase 10 complete — final verified Git checkpoint; supersedes P10-001) / Google Antigravity (Gemini Helium, High) / 2026-12-26. Published on `main`, parent commit `1cf70aa`. Resolve this commit with `git log -1 --format=%H --grep="^chore: finalize Phase 10 production hardening, city dropdown location UX and deployment runbook$"`. Pairs the canonical supported-cities `<select>` dropdown (`SUPPORTED_CITIES` from `@twiggy/shared` `cityCentres`) directly alongside the optional **"Use my current location"** GPS button on `/profile` (auto-populating hidden `lat`/`lng`, clearing GPS override on city switch, zero raw coordinate inputs), adds `TRUST_PROXY` (`apps/server/src/config/env.ts`, `apps/server/src/app.ts`), Next.js `poweredByHeader: false` + baseline security headers (`apps/web/next.config.ts`, `DEC-109`), updated `.env.example`, and production runbook in [DEPLOYMENT.md](DEPLOYMENT.md). Zero DB migrations, zero RLS changes, zero catalogue edits, zero live orders, zero external deployments performed.
 
 ### Owner verification (`P10-002`)

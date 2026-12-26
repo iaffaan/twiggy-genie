@@ -151,9 +151,12 @@ export function catalogue(reader: Reader = read, policy: Policy = baseline) {
     const rows = await reader({ owner: profile.id, city, q, rules });
     const restaurants: RestaurantResult[] = [],
       dishes: DishResult[] = [];
-    const restaurantQuery =
-      resource === "restaurants" || resource === "restaurant" || resource === "discovery";
+    const restaurantOnly = resource === "restaurants" || resource === "restaurant";
+    const isDiscovery = resource === "discovery";
+    const term = q.q?.trim();
+    const termUpper = term?.toUpperCase();
     const representatives = new Map<string, DishResult>();
+    const relevanceRanks = new Map<string, number>();
     for (const r of rows) {
       if (
         r.city !== city ||
@@ -164,8 +167,10 @@ export function catalogue(reader: Reader = read, policy: Policy = baseline) {
         !matches(r.name, q.restaurantName)
       )
         continue;
-      if (restaurantQuery && !matches(r.name, q.q) && r.id !== q.q?.toUpperCase()) continue;
-      if (resource === "cuisines" && !matches(r.cuisine, q.q)) continue;
+      if (restaurantOnly && term && !matches(r.name, term) && r.id !== termUpper) continue;
+      if (resource === "cuisines" && !matches(r.cuisine, term)) continue;
+      const restMatchesDiscovery =
+        !term || matches(r.name, term) || matches(r.cuisine, term) || r.id === termUpper;
       const km = distance(address, r);
       const info = { city, cuisine: r.cuisine, isOpen: r.is_open, openHours: r.open_hours };
       const header = { ...info, id: r.id, name: r.name, rating: r.rating };
@@ -173,13 +178,12 @@ export function catalogue(reader: Reader = read, policy: Policy = baseline) {
       for (const d of r.dishes) {
         if (!matches(d.name, q.dishName)) continue;
         if ((q.dishId && d.id !== q.dishId) || d.rating < (q.minDishRating ?? 0)) continue;
-        if (
-          !restaurantQuery &&
-          resource !== "cuisines" &&
-          !matches(d.name, q.q) &&
-          d.id !== q.q?.toUpperCase()
-        )
-          continue;
+        if (isDiscovery && term && !restMatchesDiscovery) {
+          if (!matches(d.name, term) && d.id !== termUpper) continue;
+        }
+        if (!restaurantOnly && !isDiscovery && resource !== "cuisines") {
+          if (term && !matches(d.name, term) && d.id !== termUpper) continue;
+        }
         const check = eligibility(d, r.is_open, km, q, rules, policy);
         if (check.reasons.some((reason) => reason !== "RESTAURANT_CLOSED" || q.openOnly)) continue;
         local.push(
@@ -207,13 +211,29 @@ export function catalogue(reader: Reader = read, policy: Policy = baseline) {
         return menuResponseSchema.parse({ restaurant: header, ...page(local.sort(order), q) });
       const first = local[0];
       if (!first) continue;
-      if (resource === "discovery") {
+      if (isDiscovery) {
         representatives.set(
           r.id,
           local.reduce((a, b) =>
             b.price < a.price || (b.price === a.price && b.id < a.id) ? b : a,
           ),
         );
+        if (term) {
+          const restRank =
+            r.id === termUpper
+              ? 0
+              : matches(r.name, term)
+                ? rank(r.name, term)
+                : matches(r.cuisine, term)
+                  ? rank(r.cuisine, term)
+                  : 3;
+          const dishRank = Math.min(
+            ...local.map((d) =>
+              d.id === termUpper ? 0 : matches(d.name, term) ? rank(d.name, term) : 3,
+            ),
+          );
+          relevanceRanks.set(r.id, Math.min(restRank, dishRank));
+        }
       }
       dishes.push(...local);
       const cheapestPrice = Math.min(...local.map((d) => d.price));
@@ -228,7 +248,15 @@ export function catalogue(reader: Reader = read, policy: Policy = baseline) {
       });
     }
     function order(a: DishResult | RestaurantResult, b: DishResult | RestaurantResult) {
-      return sortKey(a, q) - sortKey(b, q) || compare(a.id, b.id);
+      const ka =
+        isDiscovery && q.sort === "relevance" && relevanceRanks.has(a.id)
+          ? relevanceRanks.get(a.id)!
+          : sortKey(a, q);
+      const kb =
+        isDiscovery && q.sort === "relevance" && relevanceRanks.has(b.id)
+          ? relevanceRanks.get(b.id)!
+          : sortKey(b, q);
+      return ka - kb || compare(a.id, b.id);
     }
     switch (resource) {
       case "menu":
@@ -239,8 +267,70 @@ export function catalogue(reader: Reader = read, policy: Policy = baseline) {
         return restaurantSchema.parse(restaurants[0] ?? absent());
       case "discovery": {
         const { items, pagination } = page(restaurants.sort(order), q);
+        let filterDiagnostics:
+          | { existedInCity: boolean; filteredDishCount: number; blockedBy: Record<string, number> }
+          | undefined;
+        if (restaurants.length === 0) {
+          // Run one aggregate-only diagnostic pass under the same owner-scoped RLS city boundary.
+          // Never expose restricted dish names, IDs, prices, or descriptions.
+          const diagRows = await reader({
+            owner: profile.id,
+            city,
+            q: {
+              ...q,
+              openOnly: false,
+              minRestaurantRating: 0,
+              minDishRating: 0,
+              minPrice: undefined,
+              maxPrice: undefined,
+              minSpice: undefined,
+              maxSpice: undefined,
+              diet: undefined,
+              vegType: undefined,
+              jainFriendly: undefined,
+              excludeAllergens: undefined,
+            },
+            rules: {
+              categories: ["veg", "egg", "nonveg"],
+              jain: false,
+              excluded: new Set<string>(),
+              budget: Number.MAX_SAFE_INTEGER,
+            },
+          });
+          const blockedBy: Record<string, number> = {};
+          let filteredDishCount = 0;
+          for (const r of diagRows) {
+            if (
+              r.city !== city ||
+              (q.restaurantId && r.id !== q.restaurantId) ||
+              !matches(r.cuisine, q.cuisine) ||
+              !matches(r.name, q.restaurantName)
+            )
+              continue;
+            const restMatches =
+              !term || matches(r.name, term) || matches(r.cuisine, term) || r.id === termUpper;
+            const km = distance(address, r);
+            for (const d of r.dishes) {
+              if (!matches(d.name, q.dishName)) continue;
+              if (q.dishId && d.id !== q.dishId) continue;
+              if (term && !restMatches && !matches(d.name, term) && d.id !== termUpper) continue;
+              const check = eligibility(d, r.is_open, km, q, rules, policy);
+              if (check.reasons.length === 0) continue;
+              filteredDishCount += 1;
+              for (const reason of check.reasons) {
+                blockedBy[reason] = (blockedBy[reason] ?? 0) + 1;
+              }
+            }
+          }
+          filterDiagnostics = {
+            existedInCity: filteredDishCount > 0,
+            filteredDishCount,
+            blockedBy,
+          };
+        }
         return discoveryResponseSchema.parse({
           pagination,
+          ...(filterDiagnostics ? { filterDiagnostics } : {}),
           items: items.map((r) => {
             const d = representatives.get(r.id)!;
             const {

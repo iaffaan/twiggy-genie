@@ -11,7 +11,7 @@ export function commerceRoutes(services?: Services, search = catalogue()) {
   function register(path: string, resource: Resource) {
     router.get(path, protect, async (req, res: Response<unknown, { user: Identity }>) => {
       const profile = await repo.profile(res.locals.user);
-      if (!profile || profile === "city")
+      if (!profile || typeof profile === "string")
         return res.status(401).json({ error: { code: "UNAUTHORIZED", message: "Sign in again." } });
       try {
         const id = req.params.id;

@@ -1,0 +1,318 @@
+import { randomUUID } from "node:crypto";
+import request from "supertest";
+import { describe, expect, it } from "vitest";
+import {
+  cityCentres,
+  cuisinesSchema,
+  discoveryResponseSchema,
+  isServiceableCityLocation,
+  restaurantsSchema,
+  type Identity,
+  type Profile,
+} from "@twiggy/shared";
+import { catalogue, type Candidate } from "@twiggy/commerce";
+import { createApp } from "../apps/server/src/app.js";
+import { parseEnv } from "../apps/server/src/config/env.js";
+import { digest, newToken, usable } from "../apps/server/src/auth/tokens.js";
+import type { Services } from "../apps/server/src/auth/routes.js";
+
+const puneFixtures: Candidate[] = [
+  {
+    id: "R023",
+    name: "Chaat Point 23",
+    city: "Pune",
+    cuisine: "Desserts",
+    is_open: true,
+    open_hours: "09:00-23:00",
+    rating: 4.4,
+    lat: cityCentres.Pune[0] + 0.01,
+    lng: cityCentres.Pune[1] + 0.01,
+    dishes: [
+      {
+        id: "D0556",
+        name: "Chocolate Brownie (Large)",
+        rating: 4.5,
+        price: 151,
+        prep_minutes: 15,
+        spice_level: 0,
+        veg_type: "egg",
+        jain_friendly: false,
+        allergens: ["egg", "gluten", "dairy"],
+      },
+      {
+        id: "D0559",
+        name: "Gulab Jamun",
+        rating: 4.2,
+        price: 120,
+        prep_minutes: 10,
+        spice_level: 0,
+        veg_type: "veg",
+        jain_friendly: true,
+        allergens: ["dairy"],
+      },
+    ],
+  },
+  {
+    id: "R044",
+    name: "Copper Spice 44",
+    city: "Pune",
+    cuisine: "North Indian",
+    is_open: true,
+    open_hours: "11:00-23:00",
+    rating: 4.6,
+    lat: cityCentres.Pune[0] - 0.01,
+    lng: cityCentres.Pune[1] - 0.01,
+    dishes: [
+      {
+        id: "D1200",
+        name: "Paneer Tikka",
+        rating: 4.7,
+        price: 260,
+        prep_minutes: 20,
+        spice_level: 4,
+        veg_type: "veg",
+        jain_friendly: false,
+        allergens: ["dairy"],
+      },
+      {
+        id: "D1201",
+        name: "Aloo Chaat",
+        rating: 4.1,
+        price: 140,
+        prep_minutes: 12,
+        spice_level: 3,
+        veg_type: "veg",
+        jain_friendly: false,
+        allergens: [],
+      },
+    ],
+  },
+];
+
+function makeProfile(overrides: Partial<Profile> = {}): Profile {
+  const city = overrides.city ?? "Pune";
+  const [lat, lng] = cityCentres[city];
+  return {
+    id: randomUUID(),
+    kind: "evaluation",
+    displayName: null,
+    city,
+    diet: "nonveg",
+    allergens: [],
+    budget: 500,
+    complete: true,
+    address: { label: null, text: null, city, lat, lng, simulated: true },
+    ...overrides,
+  };
+}
+
+function makeReader(rows: Candidate[]) {
+  return async ({
+    city,
+    rules,
+    q,
+  }: {
+    owner: string;
+    city: string;
+    q: { openOnly?: boolean; maxPrice?: number; minPrice?: number };
+    rules: {
+      categories: readonly ("veg" | "egg" | "nonveg")[];
+      jain: boolean;
+      excluded: Set<string>;
+      budget: number;
+    };
+  }) =>
+    rows
+      .filter((r) => r.city === city && (!q.openOnly || r.is_open))
+      .map((r) => ({
+        ...r,
+        dishes: r.dishes.filter(
+          (d) =>
+            rules.categories.includes(d.veg_type) &&
+            (!rules.jain || d.jain_friendly) &&
+            d.price >= (q.minPrice ?? 0) &&
+            d.price <= Math.min(q.maxPrice ?? Infinity, rules.budget) &&
+            !d.allergens.some((a) => rules.excluded.has(a)),
+        ),
+      }));
+}
+
+describe("Invariant 1 · Unified discovery search & zero-result constraint diagnostics", () => {
+  it("matches discovery by dish name, restaurant name, cuisine, and ID while scoping restaurants/cuisines strictly", async () => {
+    const search = catalogue(makeReader(puneFixtures));
+    const profile = makeProfile({ city: "Pune", diet: "nonveg", allergens: [], budget: 500 });
+
+    // Dish name substring (even when restaurant name "Chaat Point 23" doesn't contain "brownie")!
+    const byDish = discoveryResponseSchema.parse(
+      await search(profile, "discovery", { q: "  chocolate   brownie " }),
+    );
+    expect(byDish.items.map((r) => r.id)).toEqual(["R023"]);
+    expect(byDish.items[0]?.representative.id).toBe("D0556");
+
+    // Partial dish token
+    const byPartial = discoveryResponseSchema.parse(
+      await search(profile, "discovery", { q: "brownie" }),
+    );
+    expect(byPartial.items.map((r) => r.id)).toEqual(["R023"]);
+
+    // Budget still strictly enforced on dish matches (Chocolate Brownie is INR 151)
+    const overBudget = discoveryResponseSchema.parse(
+      await search(
+        makeProfile({ city: "Pune", diet: "nonveg", allergens: [], budget: 140 }),
+        "discovery",
+        { q: "brownie" },
+      ),
+    );
+    expect(overBudget.items).toEqual([]);
+    expect(overBudget.filterDiagnostics?.existedInCity).toBe(true);
+    expect(overBudget.filterDiagnostics?.blockedBy.BUDGET_EXCEEDED).toBe(1);
+
+    // Restaurant name
+    const byRest = discoveryResponseSchema.parse(
+      await search(profile, "discovery", { q: "copper" }),
+    );
+    expect(byRest.items.map((r) => r.id)).toEqual(["R044"]);
+
+    // Cuisine match in discovery
+    const byCuisine = discoveryResponseSchema.parse(
+      await search(profile, "discovery", { q: "desserts" }),
+    );
+    expect(byCuisine.items.map((r) => r.id)).toEqual(["R023"]);
+
+    // Dish ID match in discovery
+    const byDishId = discoveryResponseSchema.parse(
+      await search(profile, "discovery", { q: " d0556 " }),
+    );
+    expect(byDishId.items.map((r) => r.id)).toEqual(["R023"]);
+
+    // `restaurants` resource stays strictly restaurant-level (must NOT match dish name "brownie")!
+    const restOnly = restaurantsSchema.parse(
+      await search(profile, "restaurants", { q: "brownie" }),
+    );
+    expect(restOnly.items).toEqual([]);
+
+    // `cuisines` resource stays strictly cuisine-level
+    const cuisineOnly = cuisinesSchema.parse(await search(profile, "cuisines", { q: "dessert" }));
+    expect(cuisineOnly.items).toEqual(["Desserts"]);
+  });
+
+  it("reports structured filterDiagnostics when items exist in city but are filtered out by diet/allergens", async () => {
+    const search = catalogue(makeReader(puneFixtures));
+    const vegEggFree = makeProfile({
+      city: "Pune",
+      diet: "veg",
+      allergens: ["egg"],
+      budget: 500,
+    });
+
+    const result = discoveryResponseSchema.parse(
+      await search(vegEggFree, "discovery", { q: "brownie" }),
+    );
+    expect(result.items).toEqual([]);
+    expect(result.filterDiagnostics?.existedInCity).toBe(true);
+    expect(result.filterDiagnostics?.filteredDishCount).toBe(1);
+    expect(result.filterDiagnostics?.blockedBy.DIET_RESTRICTED).toBe(1);
+    expect(result.filterDiagnostics?.blockedBy.ALLERGEN_CONFLICT).toBe(1);
+
+    // Truly nonexistent item reports existedInCity: false
+    const missing = discoveryResponseSchema.parse(
+      await search(vegEggFree, "discovery", { q: "unicorn pizza" }),
+    );
+    expect(missing.items).toEqual([]);
+    expect(missing.filterDiagnostics?.existedInCity).toBe(false);
+    expect(missing.filterDiagnostics?.filteredDishCount).toBe(0);
+  });
+});
+
+describe("Invariant 2 · Atomic profile city & delivery location sync", () => {
+  it("syncs address.city and coords when switching Mumbai -> Pune and allows immediate discovery without passing city", async () => {
+    const userId = randomUUID();
+    const token = newToken();
+    const tokens = new Map([
+      [digest(token), { id: userId, expiresAt: new Date(Date.now() + 60000), revokedAt: null }],
+    ]);
+    let stored: Profile = makeProfile({
+      id: userId,
+      city: "Mumbai",
+      diet: "veg",
+      allergens: [],
+      budget: 500,
+    });
+
+    const services: Services = {
+      auth: {
+        signup: async () => "confirm",
+        login: async () => null,
+        verify: async () => null,
+        refresh: async () => null,
+        logout: async () => false,
+      },
+      repo: {
+        issue: async () => {},
+        registered: async () => null,
+        evaluation: async (hash): Promise<Identity | null> => {
+          const row = tokens.get(hash);
+          return row && usable(row) ? { id: row.id, kind: "evaluation" } : null;
+        },
+        revoke: async () => {},
+        profile: async (who, patch) => {
+          if (who.id !== userId) return null;
+          if (!patch) return stored;
+          const nextCity = patch.city ?? stored.city;
+          if (
+            patch.address &&
+            nextCity &&
+            !isServiceableCityLocation(nextCity, patch.address, 50)
+          ) {
+            return "unserviceable";
+          }
+          const nextAddress =
+            patch.address && nextCity
+              ? { ...patch.address, city: nextCity, simulated: false }
+              : patch.city && stored.address?.simulated
+                ? {
+                    label: null,
+                    text: null,
+                    city: patch.city,
+                    lat: cityCentres[patch.city][0],
+                    lng: cityCentres[patch.city][1],
+                    simulated: true,
+                  }
+                : stored.address;
+          stored = {
+            ...stored,
+            ...(patch.city ? { city: patch.city } : {}),
+            ...(patch.diet ? { diet: patch.diet } : {}),
+            ...(patch.budget ? { budget: patch.budget } : {}),
+            address: nextAddress,
+          };
+          return stored;
+        },
+      },
+    };
+
+    const app = createApp(
+      parseEnv({}),
+      async () => true,
+      services,
+      catalogue(makeReader(puneFixtures)),
+    );
+
+    // Switch city Mumbai -> Pune without passing address explicitly.
+    const switched = await request(app)
+      .patch("/api/profile")
+      .set("Authorization", `Bearer ${token}`)
+      .send({ city: "Pune" })
+      .expect(200);
+    expect(switched.body.city).toBe("Pune");
+    expect(switched.body.address.city).toBe("Pune");
+    expect([switched.body.address.lat, switched.body.address.lng]).toEqual(cityCentres.Pune);
+
+    // Immediate search without passing `city` explicitly succeeds with zero mismatch errors!
+    const dishesRes = await request(app)
+      .get("/api/dishes?q=paneer")
+      .set("Authorization", `Bearer ${token}`)
+      .expect(200);
+    expect(dishesRes.body.items.map((d: { id: string }) => d.id)).toEqual(["D1200"]);
+  });
+});

@@ -250,7 +250,8 @@ export function identityRoutes(config: Config, services: Services = defaults) {
         return fail(res, 403, "SIMULATED", "Evaluation locations use city reference points.");
       if (input.data.address) {
         const current = input.data.city ? null : await repo.profile(res.locals.user);
-        const targetCity = input.data.city ?? (current && current !== "city" ? current.city : null);
+        const targetCity =
+          input.data.city ?? (current && typeof current !== "string" ? current.city : null);
         if (
           targetCity &&
           !isServiceableCityLocation(targetCity, input.data.address, readServiceRadiusKm())
@@ -265,6 +266,13 @@ export function identityRoutes(config: Config, services: Services = defaults) {
       }
       const result = await repo.profile(res.locals.user, input.data);
       if (!result) return unauthorized(res);
+      if (result === "unserviceable")
+        return fail(
+          res,
+          422,
+          "DELIVERY_LOCATION_UNSERVICEABLE",
+          "Delivery coordinates are outside the selected supported city service area.",
+        );
       if (result === "city")
         return fail(res, 400, "CITY", "Provide a city and matching delivery address.");
       res.json(result);

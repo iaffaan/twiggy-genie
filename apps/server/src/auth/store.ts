@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { database, type Prisma } from "@twiggy/database";
 import {
+  isServiceableCityLocation,
   profileResponseSchema,
   type Identity,
   type ProfileUpdate,
   type Evaluation,
 } from "@twiggy/shared";
+import { readServiceRadiusKm } from "@twiggy/commerce";
 import { centres, eligible, usable } from "./tokens.js";
 type Tx = Prisma.TransactionClient;
 const options = { timeout: 30000, maxWait: 12000 };
@@ -85,12 +87,15 @@ export const store = {
         const merged = { ...row, ...fields };
         const city = merged.city;
         if (delivery && !city) return "city";
+        if (delivery && city && !isServiceableCityLocation(city, delivery, readServiceRadiusKm())) {
+          return "unserviceable";
+        }
         if (city && address && !delivery && !address.simulated && address.city !== city)
           return "city";
         const next =
           delivery && city
             ? { ...delivery, city, simulated: false }
-            : who.kind === "evaluation" && fields.city
+            : fields.city && (who.kind === "evaluation" || !address || address.simulated)
               ? location(fields.city)
               : undefined;
         if (next) {

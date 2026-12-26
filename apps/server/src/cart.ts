@@ -66,7 +66,7 @@ export function cartRoutes(services?: Services, cartService: CartService = creat
 
   async function requireProfile(res: Response<unknown, { user: Identity }>) {
     const profile = await repo.profile(res.locals.user);
-    if (!profile || profile === "city") {
+    if (!profile || typeof profile === "string") {
       res.status(401).json({ error: { code: "UNAUTHORIZED", message: "Sign in again." } });
       return null;
     }

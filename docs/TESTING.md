@@ -971,3 +971,11 @@ Command: `node --import tsx scripts/verify-agent.mjs 46172` with real `GOOGLE_GE
 
 - **UI refinement & tests:** Grouped `SUPPORTED_CITIES` `<select>` dropdown directly beside optional **"Use my current location"** button on `/profile` (`selectCityLocation()` resets any prior GPS override on city change); added assertions in `tests/web-phase8a.test.ts`.
 - **Automated verification:** `npm.cmd run verify` (`20` Vitest files / `385` tests, `0` warnings, `27` docs / `109` decisions checked, Next.js `16.5.3` build clean) and `npm.cmd run test:e2e` (`6/6` Playwright gates, `0` live orders / `0` Gemini calls) passed. Zero DB migrations, zero RLS changes, zero live orders created.
+
+## Post-Phase 10 · Unified Discovery Search & Atomic Profile Location Invariants · Google Antigravity · 2026-12-26
+
+- **New invariant/regression suite (`tests/invariants.test.ts`):**
+  - Verifies `resource === "discovery"` free-text `q` matches across dish name (e.g., `"  chocolate   brownie "`, `"brownie"`), restaurant name (`"copper"`), cuisine (`"desserts"`), and dish ID (`" d0556 "`) while keeping `restaurants` strictly restaurant-scoped and `cuisines` strictly cuisine-scoped, and keeping budget filtering enforced (`budget: 140` blocks ₹151 brownie with `BUDGET_EXCEEDED`).
+  - Verifies zero-result `filterDiagnostics` (`existedInCity: true`, `filteredDishCount: 1`, `blockedBy: { DIET_RESTRICTED: 1, ALLERGEN_CONFLICT: 1 }`) for `"brownie"` under a `veg` / `egg`-excluded profile, and `existedInCity: false` / `filteredDishCount: 0` for a truly missing item (`"unicorn pizza"`).
+  - Verifies switching `Mumbai -> Pune` via `PATCH /api/profile` on a simulated/evaluation profile atomically syncs `address.city` and coordinates to `cityCentres.Pune`, allowing an immediate `GET /api/dishes?q=paneer` without passing `city` explicitly.
+- **Automated verification:** All 5 workspace builds (`@twiggy/shared`, `@twiggy/database`, `@twiggy/commerce`, `@twiggy/server`, `@twiggy/web`), `typecheck`, `lint` (`0` warnings), `format:check`, and `npm.cmd test` (**`22` Vitest files / `389` tests passed**). Zero DB migrations, zero RLS changes, zero catalogue edits, zero live orders, zero Gemini quota consumed.

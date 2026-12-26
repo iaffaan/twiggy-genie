@@ -48,7 +48,7 @@ async function run(
     if (cancelled()) return stop();
     if (
       !profile ||
-      profile === "city" ||
+      typeof profile === "string" ||
       profile.id !== context.user.id ||
       profile.kind !== context.user.kind
     )
@@ -152,7 +152,7 @@ export function commerceTools(
       "search_restaurants",
       {
         description:
-          "Find restaurants in your delivery city with at least one dish meeting all filters. q matches restaurants, dishName matches dishes. Open by default. Cheapest example and fastest ETA can differ. Repeat explicit restrictions when editing the cart.",
+          "Find restaurants in your delivery city with at least one dish meeting all filters. q matches restaurant name, cuisine, restaurant ID, dish name, or dish ID. Open by default. Cheapest example and fastest ETA can differ. When 0 matches are returned, filterDiagnostics explains whether matching items existed in your city but were filtered out by constraints. Repeat explicit restrictions when editing the cart.",
         inputSchema: searchInput,
         outputSchema: searchOutput,
         annotations: read,
@@ -191,7 +191,13 @@ export function commerceTools(
                       (r.orderable ? "" : " • closed"),
                   )
                   .join("\n")
-              : "No matching restaurants on this page. Filters retained.",
+              : page.filterDiagnostics?.existedInCity
+                ? "No matching restaurants meet all active filters. Matching items exist in your city but were filtered out by: " +
+                  Object.entries(page.filterDiagnostics.blockedBy)
+                    .map(([k, v]) => `${k} (${v})`)
+                    .join(", ") +
+                  ". Do not claim the item does not exist; explain these blocking constraints without relaxing restrictions."
+                : "No matching restaurants on this page. Filters retained.",
           );
         }),
     );

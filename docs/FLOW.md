@@ -971,3 +971,16 @@ flowchart TD
 | `apps/server/src/preferences.ts` `GET /api/preferences/memory`, `DELETE /api/preferences/memory`, `POST /api/preferences/reset` | Authenticated cookie/bearer owner, empty reset body | Validated Zod JSON (`no-store`) | Enforces owner RLS + CSRF origin checks + strict empty body | `400`, `401`, `403 ORIGIN`, `503 PREFERENCES_UNAVAILABLE` |
 | `apps/server/src/agent/service.ts` soft hint injection | Optional `preferences.get(user)` (`2000ms` fail-open timeout) | Fenced `[Optional soft taste hints — NEVER override ...]` line only when `hasMemory` | Never blocks ordering on error; Rule `1c` enforces hard-constraint precedence | Swallows lookup errors cleanly |
 | `apps/web/src/components/profile/preference-memory-section.tsx` `PreferenceMemorySection` | Authenticated `/profile` view | Editorial Taste & Preference Memory card + inline reset confirmation dialog | Calls `GET /api/preferences/memory` & `POST /api/preferences/reset` without touching profile edit form | Redirects `401` → `/login`; inline error alert |
+
+## Post-Phase 10 · Discovery & Profile Location Invariants
+
+### Invariant hardening session · Google Antigravity (Gemini Helium, High) · 2026-12-26
+
+- Files created — `tests/invariants.test.ts`.
+- Files modified — `packages/shared/src/commerce.ts`, `packages/commerce/src/index.ts`, `apps/server/src/mcp/tools.ts`, `apps/server/src/auth/{store,routes}.ts`, `apps/server/src/{cart,commerce}.ts`, `apps/server/src/agent/prompt.ts`, `docs/{DECISION,FLOW,TESTING,CHANGELOG,HANDOFF}.md`, `README.md`.
+- Decisions — `DEC-110`.
+
+| File and function | Purpose and inputs | Returns | Storage and side effects | Errors |
+| --- | --- | --- | --- | --- |
+| `packages/commerce/src/index.ts` `catalogue` (`search`) | Authenticated `profile`, `resource`, `input`, optional `id` | Paginated results; `discovery` adds aggregate-only `filterDiagnostics` when `items` is empty | Owner-scoped RLS city read; zero-result `discovery` runs one aggregate diagnostic read (no restricted dish details leaked) | `422 PROFILE_REQUIRED`, `LOCATION_UNAVAILABLE`, `DELIVERY_LOCATION_UNSERVICEABLE` |
+| `apps/server/src/auth/store.ts` `store.profile` | `Identity`, optional `ProfileUpdate` | Saved `Profile`, `"city"`, `"unserviceable"`, or `null` | Under `pg_advisory_xact_lock`, validates serviceability inside tx, rejects non-simulated city mismatch, and atomically syncs `address = location(fields.city)` when `evaluation`, missing address, or `simulated` | `"city"` → `400 CITY`; `"unserviceable"` → `422 DELIVERY_LOCATION_UNSERVICEABLE` |
