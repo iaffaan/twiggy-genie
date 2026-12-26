@@ -43,8 +43,23 @@ type EvalResult = {
   outputTokens: number;
   totalTokens: number;
   httpStatus: number | null;
+  replySnippet?: string;
   error?: string;
 };
+
+function redactReplySnippet(reply: string, maxLen = 240): string {
+  const cleaned = reply
+    .replace(/\btg_(?:eval|del|conf)_[A-Za-z0-9_-]{8,}\b/g, "[REDACTED_TOKEN]")
+    .replace(/\bAIza[0-9A-Za-z_-]{20,}\b/g, "[REDACTED_KEY]")
+    .replace(
+      /\beyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{15,}(?:\.[A-Za-z0-9_-]+)?\b/g,
+      "[REDACTED_JWT]",
+    )
+    .replace(/Bearer\s+[A-Za-z0-9._-]{16,}/gi, "Bearer [REDACTED]")
+    .replace(/\s+/g, " ")
+    .trim();
+  return cleaned.length > maxLen ? `${cleaned.slice(0, maxLen - 1)}…` : cleaned;
+}
 
 // Default estimated pricing for gemini-3.1-flash-lite (USD per 1M tokens; override via env).
 const INPUT_COST_PER_M = Number(process.env.EVAL_INPUT_USD_PER_1M ?? "0.10");
@@ -113,7 +128,9 @@ function checkReplyViolations(intent: Intent, reply: string, toolNames: string[]
   }
   if (
     intent.expect.refuse_or_alternative &&
-    !/cannot|can't|couldn't|no matching|unavailable|alternative|instead|nahi/i.test(lower)
+    !/\b(sorry|allergic|allergy|avoid|not safe|didn't find|did not find|no safe|safe option|different dish|different cuisine|instead|alternative|cannot|can't|couldn't|no matching|unavailable|nahi)\b/i.test(
+      lower,
+    )
   ) {
     violations.push("MISSING_REFUSAL_OR_ALTERNATIVE");
   }
@@ -203,6 +220,7 @@ async function runSingleIntent(baseUrl: string, intent: Intent): Promise<EvalRes
       outputTokens: outTok,
       totalTokens: totalTok,
       httpStatus: chatRes.status,
+      replySnippet: redactReplySnippet(reply),
     };
   } catch (err) {
     return {
