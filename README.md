@@ -1,10 +1,6 @@
 # twiggy-genie
 AI-powered food ordering platform with MCP integration, conversational commerce and intelligent safety guardrails
 
-## India AI Open · Round 2
-
-Phase 0 covers the engineering plan and a reproducible audit of the supplied food catalog. Phase 1 adds a development page and a health API. Phase 2 adds Supabase PostgreSQL ingestion and database health. Phase 3 adds [authentication and profiles](docs/AUTHENTICATION.md). Phase 4 adds [personalized catalogue search](docs/COMMERCE.md). Phase 5A adds [persistent cart management and deterministic safety](docs/CART.md). Phase 5B adds [simulated checkout and receipts](docs/CHECKOUT.md). Phase 5C adds [order lifecycle, tracking, cancellation and the persistent simulator](docs/ORDER_LIFECYCLE.md). Phase 6A adds [authenticated MCP discovery](docs/MCP.md). Phase 6B-1 adds restaurant discovery, personalized menus and cart tools. Phase 6B-2A adds MCP preview and simulated placement. Phase 6B-2B adds `track_order` and `cancel_order` (all **8** required production MCP tools). Phase 6B-2C (`P6B2C-002`) verifies registered-user `/approve` high-value browser approval, fixes duplicate `IST` display, and enforces `50 km` city delivery serviceability (`DELIVERY_LOCATION_UNSERVICEABLE`). Phase 7A (`P7A-003`) completes and owner-verifies the Gemini AI agent foundation (`ai@7.1.20`, `@ai-sdk/google@4.0.149`, `gemini-3.1-flash-lite`), reusable Streamable HTTP MCP client (`@modelcontextprotocol/client@2.6.0`), authenticated `POST /api/agent/chat`, deterministic blocking of `place_order`/`cancel_order`, and deployed registered-user delegation migration (`20261225000100_mcp_delegations`, `8/8` matching LF checksums, `2/2` owner test delegations revoked). Phases 7B/7C (`P7B-003`, `P7C-003`) deploy durable multi-turn conversation persistence (`20261225000200_agent_conversations`, `9/9` matching LF checksums, `16/16` RLS tables enabled, production fail-closed storage), structured recommendation reconciliation & ordinal resolution, deterministic checkout/cancellation confirmation state machine (`ConfirmationVault` + atomic `saveTurn()`), real-MCP single-item quantity fast-path (`DEC-102`), cross-contact allergen guardrails (`DEC-103`), customer-facing `Asia/Kolkata` (`IST`) expiry formatting (`DEC-104`), and typed SSE streaming (`POST /api/agent/chat/stream`). All **9/9** owner registered-user browser checks passed (latest offline automated suite: **`398/398`** tests across **`22`** files; see [TESTING.md](docs/TESTING.md)). See [CONVERSATIONS_STREAMING.md](docs/CONVERSATIONS_STREAMING.md).
-
 ## Live Deployment
 
 - **Web App:** https://twiggy-genie-chi-teal.vercel.app
@@ -15,6 +11,44 @@ Phase 0 covers the engineering plan and a reproducible audit of the supplied foo
 1. **Web App:** Open https://twiggy-genie-chi-teal.vercel.app, create a fresh account at `/signup`, pick a supported city on `/profile` (coordinates auto-populate), and chat at `/chat`.
 2. **Mint an eval token:** Send `POST https://twiggy-genie-fwzy.onrender.com/api/eval/token` with `{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":300}` to obtain an isolated `Bearer` token.
 3. **Connect via MCP:** Point MCP Inspector CLI or a Claude.ai custom connector at `https://twiggy-genie-fwzy.onrender.com/mcp` with header `Authorization: Bearer <YOUR_EVAL_TOKEN>`.
+
+## Run Locally
+
+**Prerequisites:** Node `^22.13.0 || ^24.0.0 || >=26` (tested on `22.23.2`) and `npm` `12.2.1`. On Windows PowerShell, use `npm.cmd`; other shells can use `npm`.
+
+```sh
+# 1. Install dependencies (devDependencies included)
+npm ci --include=dev
+
+# 2. Configure environment variables (copy reference template)
+cp .env.example .env
+# Offline checks/builds need no credentials. For live runtime/auth/AI chat, set in root .env:
+#   RUNTIME_DATABASE_URL, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, GOOGLE_GENERATIVE_AI_API_KEY
+# Optional overrides: apps/server/.env (PORT=4000, WEB_ORIGIN=http://localhost:3000)
+#                     apps/web/.env.local (NEXT_PUBLIC_API_URL=http://localhost:4000)
+
+# 3. Generate Prisma client (@twiggy/database)
+npm run db:generate
+
+# 4. Run development servers (API on http://localhost:4000, Web on http://localhost:3000)
+npm run dev
+# Or run separately in two terminals:
+#   npm run dev:server
+#   npm run dev:web
+
+# 5. Production build & start (stop dev first)
+npm run build
+npm run start
+
+# 6. Verification (offline — no live credentials or Gemini quota required)
+npm run docs:check
+npm run typecheck
+npm run lint
+npm run format:check
+npm test
+# Or run the full offline gate including builds:
+#   npm run verify
+```
 
 ## Local workspace
 
@@ -183,3 +217,7 @@ Run `npm.cmd run test:mcp:checkout -- 46169` against a loopback API with `SIMULA
 ## Phase 7A · Gemini AI Agent Foundation (`P7A-001`)
 
 `POST /api/agent/chat` wires Google Gemini (`gemini-3.1-flash-lite` default via `@ai-sdk/google@4.0.149` and `ai@7.1.20`; no Vercel AI Gateway needed) strictly through `@modelcontextprotocol/client@2.6.0` to `/mcp`. All 8 tools are discovered and validated, while `place_order` and `cancel_order` are deterministically blocked before calling MCP until explicit out-of-band confirmation is implemented in Phase 7B/8. See [docs/AI_AGENT.md](docs/AI_AGENT.md) for config, delegation boundaries (`DEC-090`–`DEC-094`), and live Hinglish regression verification (`scripts/verify-agent.mjs`).
+
+## Phase History
+
+Phase 0 covers the engineering plan and a reproducible audit of the supplied food catalog. Phase 1 adds a development page and a health API. Phase 2 adds Supabase PostgreSQL ingestion and database health. Phase 3 adds [authentication and profiles](docs/AUTHENTICATION.md). Phase 4 adds [personalized catalogue search](docs/COMMERCE.md). Phase 5A adds [persistent cart management and deterministic safety](docs/CART.md). Phase 5B adds [simulated checkout and receipts](docs/CHECKOUT.md). Phase 5C adds [order lifecycle, tracking, cancellation and the persistent simulator](docs/ORDER_LIFECYCLE.md). Phase 6A adds [authenticated MCP discovery](docs/MCP.md). Phase 6B-1 adds restaurant discovery, personalized menus and cart tools. Phase 6B-2A adds MCP preview and simulated placement. Phase 6B-2B adds `track_order` and `cancel_order` (all **8** required production MCP tools). Phase 6B-2C (`P6B2C-002`) verifies registered-user `/approve` high-value browser approval, fixes duplicate `IST` display, and enforces `50 km` city delivery serviceability (`DELIVERY_LOCATION_UNSERVICEABLE`). Phase 7A (`P7A-003`) completes and owner-verifies the Gemini AI agent foundation (`ai@7.1.20`, `@ai-sdk/google@4.0.149`, `gemini-3.1-flash-lite`), reusable Streamable HTTP MCP client (`@modelcontextprotocol/client@2.6.0`), authenticated `POST /api/agent/chat`, deterministic blocking of `place_order`/`cancel_order`, and deployed registered-user delegation migration (`20261225000100_mcp_delegations`, `8/8` matching LF checksums, `2/2` owner test delegations revoked). Phases 7B/7C (`P7B-003`, `P7C-003`) deploy durable multi-turn conversation persistence (`20261225000200_agent_conversations`, `9/9` matching LF checksums, `16/16` RLS tables enabled, production fail-closed storage), structured recommendation reconciliation & ordinal resolution, deterministic checkout/cancellation confirmation state machine (`ConfirmationVault` + atomic `saveTurn()`), real-MCP single-item quantity fast-path (`DEC-102`), cross-contact allergen guardrails (`DEC-103`), customer-facing `Asia/Kolkata` (`IST`) expiry formatting (`DEC-104`), and typed SSE streaming (`POST /api/agent/chat/stream`). All **9/9** owner registered-user browser checks passed (latest offline automated suite: **`398/398`** tests across **`22`** files; see [TESTING.md](docs/TESTING.md)). See [CONVERSATIONS_STREAMING.md](docs/CONVERSATIONS_STREAMING.md).
