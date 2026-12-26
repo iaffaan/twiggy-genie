@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   CartError,
+  SearchError,
   catalogue,
   createCartService,
   restrictions,
@@ -39,6 +40,7 @@ async function run(
   context: RequestContext,
   signal: AbortSignal,
   work: (profile: Profile) => Promise<ReturnType<typeof toolResult>>,
+  onError?: (error: unknown) => void,
 ) {
   const cancelled = () => context.signal.aborted || signal.aborted;
   const stop = () => toolFailure(new CartError(409, "CANCELLED", "Cancelled"));
@@ -55,6 +57,7 @@ async function run(
       return toolFailure(new CartError(404, "IDENTITY_UNAVAILABLE", "Unavailable"));
     return await work(profile);
   } catch (error) {
+    onError?.(error);
     return toolFailure(error);
   }
 }
@@ -152,54 +155,70 @@ export function commerceTools(
       "search_restaurants",
       {
         description:
-          "Find restaurants in your delivery city with at least one dish meeting all filters. q matches restaurant name, cuisine, restaurant ID, dish name, or dish ID. Open by default. Cheapest example and fastest ETA can differ. When 0 matches are returned, filterDiagnostics explains whether matching items existed in your city but were filtered out by constraints. Repeat explicit restrictions when editing the cart.",
+          "Find restaurants in your delivery city with at least one dish meeting all filters. Omit city unless the user explicitly names one; the server uses the user's saved delivery city automatically when omitted. q matches restaurant name, cuisine, restaurant ID, dish name, or dish ID. Open by default. Cheapest example and fastest ETA can differ. When 0 matches are returned, filterDiagnostics explains whether matching items existed in your city but were filtered out by constraints. Repeat explicit restrictions when editing the cart.",
         inputSchema: searchInput,
         outputSchema: searchOutput,
         annotations: read,
       },
       (args, ctx) =>
-        run(context, ctx.mcpReq.signal, async (profile) => {
-          const page = discoveryResponseSchema.parse(await search(profile, "discovery", args));
-          const items = page.items.map((row) => ({
-            ...restaurantLabel(row),
-            representative: {
-              ...row.representative,
-              name: catalogueLabel(row.representative.name, row.representative.id),
-            },
-          }));
-          const result = searchOutput.parse({
-            ...page,
-            items,
-            applied: applied(profile, args, true),
-          });
-          return toolResult(
-            result,
-            items.length
-              ? items
-                  .map(
-                    (r) =>
-                      r.id +
-                      " • " +
-                      r.matchingDishes +
-                      " matches • " +
-                      r.representative.id +
-                      " INR " +
-                      r.cheapestTotal +
-                      " • " +
-                      r.representative.etaMinutes +
-                      " min" +
-                      (r.orderable ? "" : " • closed"),
-                  )
-                  .join("\n")
-              : page.filterDiagnostics?.existedInCity
-                ? "No matching restaurants meet all active filters. Matching items exist in your city but were filtered out by: " +
-                  Object.entries(page.filterDiagnostics.blockedBy)
-                    .map(([k, v]) => `${k} (${v})`)
-                    .join(", ") +
-                  ". Do not claim the item does not exist; explain these blocking constraints without relaxing restrictions."
-                : "No matching restaurants on this page. Filters retained.",
-          );
-        }),
+        run(
+          context,
+          ctx.mcpReq.signal,
+          async (profile) => {
+            const page = discoveryResponseSchema.parse(await search(profile, "discovery", args));
+            const items = page.items.map((row) => ({
+              ...restaurantLabel(row),
+              representative: {
+                ...row.representative,
+                name: catalogueLabel(row.representative.name, row.representative.id),
+              },
+            }));
+            const result = searchOutput.parse({
+              ...page,
+              items,
+              applied: applied(profile, args, true),
+            });
+            return toolResult(
+              result,
+              items.length
+                ? items
+                    .map(
+                      (r) =>
+                        r.id +
+                        " • " +
+                        r.matchingDishes +
+                        " matches • " +
+                        r.representative.id +
+                        " INR " +
+                        r.cheapestTotal +
+                        " • " +
+                        r.representative.etaMinutes +
+                        " min" +
+                        (r.orderable ? "" : " • closed"),
+                    )
+                    .join("\n")
+                : page.filterDiagnostics?.existedInCity
+                  ? "No matching restaurants meet all active filters. Matching items exist in your city but were filtered out by: " +
+                    Object.entries(page.filterDiagnostics.blockedBy)
+                      .map(([k, v]) => `${k} (${v})`)
+                      .join(", ") +
+                    ". Do not claim the item does not exist; explain these blocking constraints without relaxing restrictions."
+                  : "No matching restaurants on this page. Filters retained.",
+            );
+          },
+          (error) => {
+            if (error instanceof SearchError && error.code === "LOCATION_UNAVAILABLE") {
+              console.warn(
+                JSON.stringify({
+                  event: "mcp_tool_error",
+                  toolName: "search_restaurants",
+                  errorCode: error.code,
+                  hasExplicitCityArg: args.city !== undefined,
+                }),
+              );
+            }
+          },
+        ),
     );
     server.registerTool(
       "get_menu",

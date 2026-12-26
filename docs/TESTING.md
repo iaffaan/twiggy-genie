@@ -979,3 +979,12 @@ Command: `node --import tsx scripts/verify-agent.mjs 46172` with real `GOOGLE_GE
   - Verifies zero-result `filterDiagnostics` (`existedInCity: true`, `filteredDishCount: 1`, `blockedBy: { DIET_RESTRICTED: 1, ALLERGEN_CONFLICT: 1 }`) for `"brownie"` under a `veg` / `egg`-excluded profile, and `existedInCity: false` / `filteredDishCount: 0` for a truly missing item (`"unicorn pizza"`).
   - Verifies switching `Mumbai -> Pune` via `PATCH /api/profile` on a simulated/evaluation profile atomically syncs `address.city` and coordinates to `cityCentres.Pune`, allowing an immediate `GET /api/dishes?q=paneer` without passing `city` explicitly.
 - **Automated verification:** All 5 workspace builds (`@twiggy/shared`, `@twiggy/database`, `@twiggy/commerce`, `@twiggy/server`, `@twiggy/web`), `typecheck`, `lint` (`0` warnings), `format:check`, and `npm.cmd test` (**`22` Vitest files / `389` tests passed**). Zero DB migrations, zero RLS changes, zero catalogue edits, zero live orders, zero Gemini quota consumed.
+
+### `LOCATION_UNAVAILABLE` root-cause regression tests (`DEC-111`) · Google Antigravity · 2026-12-26
+
+- **Added `Invariant 3` tests in `tests/invariants.test.ts`:**
+  - `searchInput.safeParse({ q: "brownie" })` succeeds, `searchInput.shape.city.isOptional()` is `true`, and its description explicitly forbids guessing or inferring `city`.
+  - `search_restaurants` handler with `city` omitted on a `Pune` profile succeeds and returns `R023` (`Chocolate Brownie`).
+  - `search_restaurants` handler with mismatched `city: "Mumbai"` on a `Pune` profile rejects with `LOCATION_UNAVAILABLE`, returns actionable omit-city / `/profile` guidance (never `"Check your delivery city."`), and logs strictly non-PII `{ event: "mcp_tool_error", toolName: "search_restaurants", errorCode: "LOCATION_UNAVAILABLE", hasExplicitCityArg: true }`.
+  - `createAgentService` with `loadProfile` injects fresh `city=Mumbai` on turn 1 and `city=Pune` on turn 2 in the same conversation (zero stale cache), and `GENIE_SYSTEM_INSTRUCTIONS` includes the explicit `OMIT the city parameter` and `LOCATION_UNAVAILABLE` recovery rules.
+- **Automated verification:** `docs:check` (`27` docs / `111` decisions), `typecheck`, `lint` (`0` warnings), `format:check`, and `npm.cmd test` (**`22` Vitest files / `392` tests passed**), followed by all 5 workspace builds. Zero DB migrations, zero RLS changes, zero catalogue edits, zero live orders, zero Gemini quota consumed.

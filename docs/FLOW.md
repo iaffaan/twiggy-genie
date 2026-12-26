@@ -984,3 +984,13 @@ flowchart TD
 | --- | --- | --- | --- | --- |
 | `packages/commerce/src/index.ts` `catalogue` (`search`) | Authenticated `profile`, `resource`, `input`, optional `id` | Paginated results; `discovery` adds aggregate-only `filterDiagnostics` when `items` is empty | Owner-scoped RLS city read; zero-result `discovery` runs one aggregate diagnostic read (no restricted dish details leaked) | `422 PROFILE_REQUIRED`, `LOCATION_UNAVAILABLE`, `DELIVERY_LOCATION_UNSERVICEABLE` |
 | `apps/server/src/auth/store.ts` `store.profile` | `Identity`, optional `ProfileUpdate` | Saved `Profile`, `"city"`, `"unserviceable"`, or `null` | Under `pg_advisory_xact_lock`, validates serviceability inside tx, rejects non-simulated city mismatch, and atomically syncs `address = location(fields.city)` when `evaluation`, missing address, or `simulated` | `"city"` → `400 CITY`; `"unserviceable"` → `422 DELIVERY_LOCATION_UNSERVICEABLE` |
+
+### `LOCATION_UNAVAILABLE` root-cause fix · Google Antigravity (Gemini Helium, High) · 2026-12-26
+
+- Files modified — `apps/server/src/mcp/{schemas,results,tools}.ts`, `apps/server/src/agent/{prompt,service}.ts`, `apps/server/src/app.ts`, `tests/invariants.test.ts`, `docs/{DECISION,FLOW,TESTING,CHANGELOG,HANDOFF}.md`.
+- Decisions — `DEC-111`.
+
+| File and function | Purpose and inputs | Returns | Storage and side effects | Errors |
+| --- | --- | --- | --- | --- |
+| `apps/server/src/mcp/tools.ts` `search_restaurants` handler | Optional `searchInput` (`city` omitted unless user names one) | `searchOutput` using saved `profile.city` | Logs non-PII `{ event: "mcp_tool_error", toolName, errorCode, hasExplicitCityArg }` only on `LOCATION_UNAVAILABLE` | `LOCATION_UNAVAILABLE` with actionable omit-city / `/profile` guidance (`results.ts`) |
+| `apps/server/src/agent/service.ts` `createAgentService` (`loadProfile`) | Optional `loadProfile(user)` wired in `app.ts` to `(services?.repo ?? store).profile(user)` | Injects fresh non-sensitive `[Saved delivery profile ... city=<city>]` line into turn context (`2000ms` fail-open timeout) | Fresh read per turn; zero stale city cache; zero address/coordinate exposure | Fail-open — MCP tools remain authoritative |

@@ -16,6 +16,7 @@ import {
   type AgentStreamEvent,
   type AgentToolTrace,
   type Identity,
+  type Profile,
 } from "@twiggy/shared";
 import {
   delegationDigest,
@@ -380,6 +381,7 @@ export function createAgentService(
     vault?: ConfirmationVault;
     runModel?: ModelRunner;
     preferences?: Pick<PreferenceMemoryService, "get">;
+    loadProfile?: (user: Identity) => Promise<Profile | "city" | "unserviceable" | null>;
   } = {},
 ): AgentService {
   const connectMcp = deps.connectMcp ?? connectTwiggyMcpClient;
@@ -388,6 +390,7 @@ export function createAgentService(
   const vault = deps.vault ?? defaultConfirmationVault;
   const runModel = deps.runModel ?? defaultModelRunner;
   const preferences = deps.preferences;
+  const loadProfile = deps.loadProfile;
   // Cache immutable verified 8-tool schemas per MCP endpoint; auth/revocation STILL runs live per request.
   let cachedToolSchemas: { endpoint: string; tools: readonly DiscoveredMcpTool[] } | null = null;
 
@@ -1439,6 +1442,28 @@ export function createAgentService(
         }
         if (contextNote) {
           userParts.push(`[Conversation context — untrusted labels]\n${contextNote}`);
+        }
+        if (loadProfile) {
+          let profileTimer: NodeJS.Timeout | undefined;
+          try {
+            const loaded = await Promise.race([
+              loadProfile(user),
+              new Promise<null>((resolve) => {
+                profileTimer = setTimeout(() => resolve(null), 2000);
+              }),
+            ]);
+            if (loaded && typeof loaded !== "string") {
+              userParts.push(
+                loaded.city
+                  ? `[Saved delivery profile — loaded fresh for this turn: city=${loaded.city}. Omit city on search_restaurants/get_menu unless the user explicitly names a different city.]`
+                  : `[Saved delivery profile — loaded fresh for this turn: city not set. Direct the user to set a delivery city on /profile.]`,
+              );
+            }
+          } catch {
+            // Non-blocking: MCP tools still enforce the authoritative persisted profile on execution.
+          } finally {
+            clearTimeout(profileTimer);
+          }
         }
         if (preferences) {
           let prefTimer: NodeJS.Timeout | undefined;

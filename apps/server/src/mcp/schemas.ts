@@ -47,7 +47,11 @@ const filters = {
   restaurantName: label,
   dishId,
   cuisine: label,
-  city: z.enum(cities).describe("Must match your delivery city."),
+  city: z
+    .enum(cities)
+    .describe(
+      "Optional. Omit this field unless the user explicitly names a city in their message. The server automatically uses the user's saved delivery city when omitted. Do not guess or infer a city.",
+    ),
   minRestaurantRating: dishSchema.shape.rating,
   minDishRating: dishSchema.shape.rating,
   minPrice: money,
@@ -73,7 +77,7 @@ export const searchInput = z
     {
       ...filters,
       restaurantId,
-      q: label.describe("Restaurant name or ID."),
+      q: label.describe("Restaurant name, cuisine, restaurant ID, dish name, or dish ID."),
       dishName: label.describe("Dish name substring."),
       minRating: dishSchema.shape.rating.describe("Minimum restaurant rating."),
       openOnly: z

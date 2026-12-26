@@ -4,6 +4,7 @@ import { orderRoutes } from "./orders.js";
 import { cartRoutes } from "./cart.js";
 import { commerceRoutes } from "./commerce.js";
 import { identityRoutes, type Services } from "./auth/routes.js";
+import { store } from "./auth/store.js";
 import { readAgentConfig } from "./agent/config.js";
 import { createHybridConversationStore } from "./agent/conversations.js";
 import { agentRoutes } from "./agent/routes.js";
@@ -58,6 +59,7 @@ export function createApp(
         allowMemoryFallback: config.NODE_ENV !== "production",
       }),
       preferences,
+      loadProfile: (user) => (services?.repo ?? store).profile(user),
     });
   const app = express();
   app.disable("x-powered-by");

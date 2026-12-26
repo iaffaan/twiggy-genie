@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import request from "supertest";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   cityCentres,
   cuisinesSchema,
@@ -15,6 +15,12 @@ import { createApp } from "../apps/server/src/app.js";
 import { parseEnv } from "../apps/server/src/config/env.js";
 import { digest, newToken, usable } from "../apps/server/src/auth/tokens.js";
 import type { Services } from "../apps/server/src/auth/routes.js";
+import { searchInput, searchOutput } from "../apps/server/src/mcp/schemas.js";
+import { commerceTools } from "../apps/server/src/mcp/tools.js";
+import { GENIE_SYSTEM_INSTRUCTIONS } from "../apps/server/src/agent/prompt.js";
+import { readAgentConfig } from "../apps/server/src/agent/config.js";
+import { createMemoryConversationStore } from "../apps/server/src/agent/conversations.js";
+import { createAgentService, type ModelRunner } from "../apps/server/src/agent/service.js";
 
 const puneFixtures: Candidate[] = [
   {
@@ -314,5 +320,162 @@ describe("Invariant 2 · Atomic profile city & delivery location sync", () => {
       .set("Authorization", `Bearer ${token}`)
       .expect(200);
     expect(dishesRes.body.items.map((d: { id: string }) => d.id)).toEqual(["D1200"]);
+  });
+});
+
+describe("Invariant 3 · search_restaurants optional city, LOCATION_UNAVAILABLE guidance & fresh profile context", () => {
+  it("keeps city optional on searchInput and instructs the model not to guess it", () => {
+    expect(searchInput.safeParse({ q: "brownie" }).success).toBe(true);
+    expect(searchInput.shape.city.isOptional()).toBe(true);
+    const desc = searchInput.shape.city.unwrap().description ?? "";
+    expect(desc).toContain("Omit this field unless the user explicitly names a city");
+    expect(desc).toContain("Do not guess or infer a city");
+  });
+
+  it("succeeds with city omitted on a Pune profile and returns actionable mismatch guidance + non-PII log on mismatched city", async () => {
+    const puneProfile = makeProfile({ city: "Pune", diet: "nonveg", allergens: [], budget: 500 });
+    const handlers = new Map<
+      string,
+      (
+        args: Record<string, unknown>,
+        ctx: { mcpReq: { signal: AbortSignal } },
+      ) => Promise<{
+        isError?: boolean;
+        structuredContent?: Record<string, unknown>;
+        content: Array<{ type: "text"; text: string }>;
+      }>
+    >();
+    const fakeServer = {
+      registerTool(
+        name: string,
+        _meta: unknown,
+        handler: (
+          args: Record<string, unknown>,
+          ctx: { mcpReq: { signal: AbortSignal } },
+        ) => Promise<{
+          isError?: boolean;
+          structuredContent?: Record<string, unknown>;
+          content: Array<{ type: "text"; text: string }>;
+        }>,
+      ) {
+        handlers.set(name, handler);
+      },
+    };
+    const register = commerceTools(catalogue(makeReader(puneFixtures)));
+    register(fakeServer as never, {
+      user: { id: puneProfile.id, kind: "evaluation" },
+      requestId: randomUUID(),
+      signal: new AbortController().signal,
+      loadProfile: async () => puneProfile,
+    });
+    const searchHandler = handlers.get("search_restaurants");
+    expect(searchHandler).toBeDefined();
+
+    // (a) Omitting city automatically uses profile.city (Pune) and finds Chocolate Brownie.
+    const ok = await searchHandler!(
+      { q: "brownie" },
+      { mcpReq: { signal: new AbortController().signal } },
+    );
+    expect(ok.isError).toBeUndefined();
+    const okParsed = searchOutput.parse(ok.structuredContent);
+    expect(okParsed.items.map((r) => r.id)).toEqual(["R023"]);
+
+    // (b) Explicit mismatched city ("Mumbai" on Pune profile) still rejects with LOCATION_UNAVAILABLE
+    //     and returns actionable mismatch wording + non-PII diagnostic log (no address/coordinates/userId).
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const mismatch = await searchHandler!(
+        { q: "brownie", city: "Mumbai" },
+        { mcpReq: { signal: new AbortController().signal } },
+      );
+      expect(mismatch.isError).toBe(true);
+      const errorPayload = JSON.parse(mismatch.content[1]!.text) as {
+        code: string;
+        message: string;
+      };
+      expect(errorPayload.code).toBe("LOCATION_UNAVAILABLE");
+      expect(errorPayload.message).not.toBe("Check your delivery city.");
+      expect(errorPayload.message).toContain(
+        "Requested city does not match the saved delivery city",
+      );
+      expect(errorPayload.message).toContain("Omit city to search the saved delivery city");
+      expect(errorPayload.message).toContain("/profile");
+
+      const logged = warnSpy.mock.calls.map(
+        ([line]) => JSON.parse(String(line)) as Record<string, unknown>,
+      );
+      expect(logged).toContainEqual({
+        event: "mcp_tool_error",
+        toolName: "search_restaurants",
+        errorCode: "LOCATION_UNAVAILABLE",
+        hasExplicitCityArg: true,
+      });
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("loads fresh profile.city into every agent turn and carries explicit city-omission instructions", async () => {
+    expect(GENIE_SYSTEM_INSTRUCTIONS).toContain("OMIT the city parameter");
+    expect(GENIE_SYSTEM_INSTRUCTIONS).toContain("LOCATION_UNAVAILABLE");
+    expect(GENIE_SYSTEM_INSTRUCTIONS).toContain("Aap kis city mein hain?");
+
+    const user: Identity = { id: randomUUID(), kind: "evaluation" };
+    let currentCity: Profile["city"] = "Mumbai";
+    const capturedMessages: string[] = [];
+    const runModel: ModelRunner = async ({ messages }) => {
+      capturedMessages.push(messages.at(-1)?.content ?? "");
+      return {
+        text: "Ok",
+        stepsCount: 1,
+        ttftMs: null,
+        usage: { inputTokens: 10, outputTokens: 2, totalTokens: 12 },
+      };
+    };
+    const service = createAgentService(
+      readAgentConfig({ GOOGLE_GENERATIVE_AI_API_KEY: "test-key" }, 4000),
+      {
+        conversations: createMemoryConversationStore(),
+        loadProfile: async () => makeProfile({ id: user.id, city: currentCity }),
+        connectMcp: async () => ({
+          protocolVersion: "2025-11-25",
+          tools: [],
+          callTool: async () => ({
+            ok: true,
+            text: "",
+            structuredContent: null,
+            errorCode: null,
+            errorMessage: null,
+            details: null,
+            durationMs: 0,
+          }),
+          close: async () => {},
+        }),
+        runModel,
+      },
+    );
+
+    const evalBearer = newToken();
+    const first = await service.chat({
+      user,
+      evaluationBearer: evalBearer,
+      request: { message: "Brownie jaisa kuch hai?", history: [] },
+    });
+    expect(capturedMessages[0]).toContain("city=Mumbai");
+    expect(capturedMessages[0]).toContain("Omit city on search_restaurants/get_menu");
+
+    // Flip persisted city between turns in the same conversation: must reflect Pune immediately (no stale cache).
+    currentCity = "Pune";
+    await service.chat({
+      user,
+      evaluationBearer: evalBearer,
+      request: {
+        conversationId: first.conversationId,
+        message: "Ab brownie dikhao",
+        history: [],
+      },
+    });
+    expect(capturedMessages[1]).toContain("city=Pune");
+    expect(capturedMessages[1]).not.toContain("city=Mumbai");
   });
 });

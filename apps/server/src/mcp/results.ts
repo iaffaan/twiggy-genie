@@ -34,7 +34,8 @@ const messages = new Map(
     PROFILE_REQUIRED: "A complete delivery profile is required.",
     PROFILE_INCOMPLETE: "Complete your profile before adding items.",
     IDENTITY_UNAVAILABLE: "Please sign in again.",
-    LOCATION_UNAVAILABLE: "Check your delivery city.",
+    LOCATION_UNAVAILABLE:
+      "Requested city does not match the saved delivery city. Omit city to search the saved delivery city, or ask the user if they want to switch delivery cities on /profile.",
     DELIVERY_LOCATION_UNSERVICEABLE:
       "Your saved delivery coordinates are outside the supported city service area. Update your profile address.",
     CART_ITEM_NOT_FOUND: "The item is absent from this cart.",
