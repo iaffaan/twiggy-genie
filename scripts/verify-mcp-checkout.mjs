@@ -36,16 +36,21 @@ export async function verifyCheckout({
       check(
         !r.structuredContent &&
           r.content[0].text === r._meta.error.code &&
-          isDeepStrictEqual(JSON.parse(r.content[1].text), r._meta.error),
+          isDeepStrictEqual(JSON.parse(r.content[1].text), r._meta.error) &&
+          (!args.confirmationId || !JSON.stringify(r.content).includes(args.confirmationId)),
       );
       return r._meta.error.code;
     }
     check(r.structuredContent && r.content.length);
     if (name === "preview_order") {
       const p = r.structuredContent;
+      // DEC-113: preview_order carries confirmationId in content[0].text for text-only external MCP clients.
       check(
         /^[\w-]{43}$/.test(p.confirmationId) &&
-          !JSON.stringify(r.content).includes(p.confirmationId),
+          r.content[0].type === "text" &&
+          r.content[0].text.includes(
+            `confirmationId: ${p.confirmationId} (use only when calling place_order after explicit user consent; never repeat in user-facing text or logs)`,
+          ),
       );
       check(
         p.requiresConfirmation && p.expiresAt.endsWith("Z") && Date.parse(p.expiresAt) > Date.now(),
