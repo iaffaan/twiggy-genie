@@ -3,6 +3,11 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   devIndicators: false,
   poweredByHeader: false,
+  async rewrites() {
+    const apiOrigin = (process.env.API_ORIGIN ?? "").trim().replace(/\/+$/, "");
+    if (!apiOrigin) return [];
+    return [{ source: "/api/:path*", destination: `${apiOrigin}/api/:path*` }];
+  },
   async headers() {
     return [
       {

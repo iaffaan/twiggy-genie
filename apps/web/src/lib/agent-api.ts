@@ -8,10 +8,9 @@ import {
   type AgentStreamEvent,
 } from "@twiggy/shared";
 import { z } from "zod";
-import { AccountError, call } from "./account";
+import { AccountError, buildApiUrl, call } from "./account";
 import { consumeSseBuffer, normalizeCartSnapshot, type CartSnapshot } from "./agent-stream";
 
-const apiBase = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 const listConversationsSchema = z.object({
   items: z.array(agentConversationSummarySchema),
 });
@@ -121,7 +120,7 @@ export async function streamChat({
 }: StreamChatOptions): Promise<{ sawDone: boolean; sawError: boolean }> {
   let response: Response;
   try {
-    response = await fetch(new URL("/api/agent/chat/stream", apiBase), {
+    response = await fetch(buildApiUrl("/api/agent/chat/stream"), {
       method: "POST",
       credentials: "include",
       cache: "no-store",

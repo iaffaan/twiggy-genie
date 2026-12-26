@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const API_BASE = "http://localhost:4000";
+const API_BASE = "**";
 const CONV_ID = "11111111-1111-4111-8111-111111111111";
 const ORDER_ID = "33333333-3333-4333-8333-333333333333";
 

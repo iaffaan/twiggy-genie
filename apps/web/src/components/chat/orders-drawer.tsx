@@ -7,7 +7,7 @@ import {
   type OrderStatus,
   type OrderSummary,
 } from "@twiggy/shared";
-import { call, feedback } from "../../lib/account";
+import { buildApiUrl, call, feedback } from "../../lib/account";
 import {
   consumeOrderSseBuffer,
   createOrderStreamState,
@@ -16,7 +16,6 @@ import {
 } from "../../lib/order-stream";
 import { EditorialLoader } from "./editorial-loader";
 
-const apiBase = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 const MAX_RECONNECT_ATTEMPTS = 5;
 const DELIVERY_STEPS: readonly OrderStatus[] = [
   "PLACED",
@@ -139,7 +138,7 @@ export function OrdersDrawer({ onClose }: { onClose: () => void }) {
         if (cursorRef.current > 0) {
           headers["Last-Event-ID"] = String(cursorRef.current);
         }
-        const url = new URL(`/api/orders/${encodeURIComponent(selectedId)}/stream`, apiBase);
+        const url = buildApiUrl(`/api/orders/${encodeURIComponent(selectedId)}/stream`);
         const res = await fetch(url, {
           method: "GET",
           credentials: "include",

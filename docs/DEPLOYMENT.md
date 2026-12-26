@@ -50,9 +50,10 @@ npm run start -w @twiggy/server
 
 | Variable | Example / Requirement | Notes |
 | --- | --- | --- |
-| `NEXT_PUBLIC_API_URL` | `https://api.example.com` | Public at build time; must match the deployed Express API origin (HTTPS). |
+| `API_ORIGIN` | `https://<app>.onrender.com` | **Server-side only** (Vercel). Enables the Next.js `/api/:path*` rewrite in `apps/web/next.config.ts` so browser auth cookies stay same-origin with Render. Strip trailing slash. Leave unset locally. |
+| `NEXT_PUBLIC_API_URL` | *(leave unset on Vercel)* | Leave empty/unset in production on Vercel so `buildApiUrl()` in `apps/web/src/lib/account.ts` emits relative `/api/...` URLs. Only set locally (e.g., `http://localhost:4000`) or for non-proxied deployments. |
 
-> **Cross-site cookies note:** Auth cookies use `HttpOnly`, `Secure`, `SameSite=Strict`. For best compatibility across modern browsers, deploy the web app and API under the **same site** (e.g., `app.example.com` and `api.example.com`, or reverse-proxy `/api/*` under `app.example.com`).
+> **Vercel + Render same-origin cookies (`SameSite=Strict`):** Auth cookies use `HttpOnly`, `Secure`, `SameSite=Strict`. Set `API_ORIGIN=https://<app>.onrender.com` and leave `NEXT_PUBLIC_API_URL` **unset** on Vercel so every browser `fetch()` and SSE stream calls relative `/api/...`, which Next.js proxies to Render server-side. On Render, set `WEB_ORIGIN=https://<app>.vercel.app` and `TRUST_PROXY=1`.
 
 ### Build & Start (Frontend)
 
